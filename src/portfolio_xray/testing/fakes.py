@@ -112,6 +112,9 @@ class FakeYahoo:
     anomalies:
         ``{ticker: [transform, ...]}`` applied to the daily series before the
         period cut and resampling (bad-data spikes, level shifts).
+    currencies:
+        ``{ticker: currency}`` declared in the history metadata
+        (``yfinance.Ticker``); a ticker not here declares none.
     """
 
     market: SyntheticMarket
@@ -121,6 +124,7 @@ class FakeYahoo:
     anomalies: dict[str, list[SeriesTransform]] = field(default_factory=dict)
     calls: list[tuple[str, str | None, str]] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
+    currencies: dict[str, str] = field(default_factory=dict)
     _flaky_seen: dict[str, int] = field(default_factory=dict, init=False, repr=False)
 
     def has(self, ticker: str) -> bool:
@@ -160,6 +164,19 @@ class FakeYahoo:
         )
         data = np.column_stack([values, values, values, values, np.zeros(len(values))])
         return pd.DataFrame(data, index=idx, columns=columns)
+
+    def ticker(self, symbol: str) -> _FakeTicker:
+        """Mimic ``yfinance.Ticker`` for the history metadata only."""
+        return _FakeTicker(symbol, self.currencies.get(symbol))
+
+
+@dataclass
+class _FakeTicker:
+    symbol: str
+    currency: str | None
+
+    def get_history_metadata(self) -> dict[str, Any]:
+        return {} if self.currency is None else {"currency": self.currency}
 
 
 # ------------------------------------------------------------------ HTTP
@@ -318,7 +335,7 @@ def ecb_route(http: FakeHttp, fx: pd.Series, available: bool = True) -> None:
 # ------------------------------------------------------------------ patching
 @contextmanager
 def activate(yahoo: FakeYahoo | None = None, http: FakeHttp | None = None) -> Iterator[None]:
-    """Patch ``yfinance.download``/``yfinance.shared._ERRORS`` and
+    """Patch ``yfinance.download``/``yfinance.Ticker``/``yfinance.shared._ERRORS`` and
     ``requests.get``/``requests.Session`` for the duration of the block."""
     import requests
     import yfinance
@@ -328,6 +345,7 @@ def activate(yahoo: FakeYahoo | None = None, http: FakeHttp | None = None) -> It
         if yahoo is not None:
             stack.enter_context(mock.patch.object(yfinance, "download", yahoo.download))
             stack.enter_context(mock.patch.object(yfinance.shared, "_ERRORS", yahoo.errors))
+            stack.enter_context(mock.patch.object(yfinance, "Ticker", yahoo.ticker))
         if http is not None:
             stack.enter_context(mock.patch.object(requests, "get", http.get))
             stack.enter_context(mock.patch.object(requests, "Session", http.session))

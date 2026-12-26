@@ -337,18 +337,18 @@ def test_resolve_many_empty(fake: FakeOpenFigi) -> None:
     ("ticker", "currency"),
     [
         ("SPY", "USD"),
-        ("IWVL.L", "USD"),
+        ("IWVL.L", None),  # London lists in USD, GBP and pence: not guessed
         ("EUNL.DE", "EUR"),
         ("SWDA.MI", "EUR"),
         ("CW8.PA", "EUR"),
         ("IWDA.AS", "EUR"),
         ("EUNL.F", "EUR"),
         ("CHSPI.SW", "CHF"),
-        ("ABC.XX", "EUR"),
+        ("ABC.XX", None),  # unknown exchange: not guessed
         ("eunl.de", "EUR"),
     ],
 )
-def test_quote_currency_suffix_rules(ticker: str, currency: str) -> None:
+def test_quote_currency_suffix_rules(ticker: str, currency: str | None) -> None:
     assert quote_currency(ticker) == currency
 
 
@@ -357,5 +357,5 @@ def test_quote_currency_override_wins() -> None:
     assert quote_currency("IWVL.L", overrides) == "GBP"
     assert quote_currency("SPY", overrides) == "EUR"
     assert quote_currency("EUNL.DE", overrides) == "EUR"
-    assert quote_currency("IWVL.L", {}) == "USD"
-    assert quote_currency("IWVL.L", None) == "USD"
+    assert quote_currency("IWVL.L", {}) is None
+    assert quote_currency("IWVL.L", None) is None

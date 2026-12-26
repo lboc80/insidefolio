@@ -186,3 +186,75 @@ def test_the_currency_section_of_the_report_shows_it(
     section = currency(analysis, AppConfig(), Translator("it"))  # type: ignore[arg-type]
     callouts = [b.text for b in section.blocks if isinstance(b, Callout)]
     assert any("SGLN.MI" in c and "dollari" in c for c in callouts)
+
+
+# ------------------------------------------------- hedge names, variants
+@pytest.mark.parametrize(
+    "name",
+    [
+        "WisdomTree Physical Gold - EUR Daily Hedged",
+        "Amundi MSCI World UCITS ETF EUR (Hedged)",
+        "Xtrackers S&P 500 Swap UCITS ETF EUR-H",
+        "Some Fund EUR Monthly Hedged Acc",
+        "Some Fund EUR Hedged",
+    ],
+)
+def test_hedge_variants_are_recognised(name: str) -> None:
+    assert fund_currency((name,), None, None) == FundCurrency("EUR", "hedged")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "iShares MSCI World EUR Unhedged",
+        "Fund EUR Non-Hedged",
+        "Fund non hedged EUR",
+        "Fund unhedged to EUR",
+        "Fund Not Hedged EUR",
+        "iShares EUR High Yield Corp Bond UCITS ETF",
+        "Xtrackers EUR-HY Corporate",
+        "Fund EUR Hedge Fund Index",
+    ],
+)
+def test_names_that_are_not_hedges(name: str) -> None:
+    # neither a bond focus nor a commodity: only a hedge could give a currency
+    assert fund_currency((name,), None, None) is None
+
+
+def test_the_official_name_tells_a_hedge_the_broker_name_hides() -> None:
+    # the broker abbreviates the name; the fund facts carry the official one
+    gold = "JE00B8DFY052"
+    names = {gold: "WT PHYS GOLD EUR"}
+    config = AppConfig(
+        instruments={
+            gold: InstrumentConfig(
+                ticker="GBSE.MI",
+                label="WT PHYS GOLD EUR",
+                name="WisdomTree Physical Gold - EUR Daily Hedged",
+                asset_class="commodity",
+                focus="Commodities, Precious Metals, Gold",
+            )
+        }
+    )
+    diag = Diagnostics()
+    out = _currency_map(config, ["GBSE.MI"], {"GBSE.MI": gold}, [], diag, names)
+    assert out["GBSE.MI"] == {"EUR": 1.0}
+    assert diag.has("currency_from_hedge")
+
+
+def test_a_manual_exposure_wins_over_a_hedge_variant() -> None:
+    gold = "JE00B8DFY052"
+    config = AppConfig(
+        instruments={
+            gold: InstrumentConfig(
+                ticker="GBSE.MI",
+                name="WisdomTree Physical Gold - EUR Daily Hedged",
+                asset_class="commodity",
+                currency_exposure={"USD": 1.0},
+            )
+        }
+    )
+    diag = Diagnostics()
+    out = _currency_map(config, ["GBSE.MI"], {"GBSE.MI": gold}, [], diag, {})
+    assert out["GBSE.MI"] == {"USD": 1.0}
+    assert not diag.has("currency_from_hedge")

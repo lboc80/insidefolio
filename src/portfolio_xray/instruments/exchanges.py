@@ -32,16 +32,30 @@ EXCHANGE_CODE_TO_SUFFIX: dict[str, str] = {
     "UP": "",  # NYSE Arca
 }
 
-#: Yahoo suffix → quote currency (legacy ``valuta_ticker`` table; no suffix = USD).
+#: Yahoo suffix → quote currency, for exchanges where every listing trades in
+#: one currency (no suffix = a US listing, USD). A fallback: the currency
+#: Yahoo declares for the listing comes first. London (``.L``) is not here:
+#: it lists in USD, GBP and pence (GBp) alike.
 SUFFIX_CURRENCY: dict[str, str] = {
     "": "USD",
     "MI": "EUR",
     "DE": "EUR",
+    "F": "EUR",
     "PA": "EUR",
     "AS": "EUR",
-    "F": "EUR",
-    "L": "USD",
+    "BR": "EUR",
+    "LS": "EUR",
+    "MC": "EUR",
+    "VI": "EUR",
+    "IR": "EUR",
+    "HE": "EUR",
     "SW": "CHF",
+    "ST": "SEK",
+    "CO": "DKK",
+    "OL": "NOK",
+    "TO": "CAD",
+    "T": "JPY",
+    "AX": "AUD",
 }
 
 #: Exchanges whose tickers are retried on Xetra with the same symbol
@@ -54,9 +68,10 @@ def suffix_of(ticker: str) -> str:
     return ticker.rsplit(".", 1)[1].upper() if "." in ticker else ""
 
 
-def suffix_currency(ticker: str) -> str:
-    """Quote currency from the ticker suffix (unknown European suffix → EUR)."""
-    return SUFFIX_CURRENCY.get(suffix_of(ticker), "EUR")
+def suffix_currency(ticker: str) -> str | None:
+    """Quote currency from the ticker suffix; ``None`` when the suffix does not
+    tell (London, an exchange not in :data:`SUFFIX_CURRENCY`)."""
+    return SUFFIX_CURRENCY.get(suffix_of(ticker))
 
 
 def exchange_suffix(exchange_code: str) -> str | None:

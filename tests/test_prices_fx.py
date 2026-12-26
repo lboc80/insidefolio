@@ -202,6 +202,6 @@ def test_to_eur_passes_through_what_it_cannot_convert() -> None:
 def test_quote_currency_rules() -> None:
     assert quote_currency("SPY") == "USD"
     assert quote_currency("EUNL.DE") == "EUR"
-    assert quote_currency("IWVL.L") == "USD"
+    assert quote_currency("IWVL.L") is None  # London: USD, GBP or pence
     assert quote_currency("IWVL.L", {"IWVL.L": "GBP"}) == "GBP"
     assert quote_currency("X.SW") == "CHF"

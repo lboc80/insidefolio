@@ -162,6 +162,9 @@ class InstrumentConfig(_Model):
     """Same instrument on other exchanges, tried when the ticker has no data."""
     label: str | None = None
     """Short display name; defaults to the ticker without exchange suffix."""
+    name: str | None = None
+    """Official fund name in the fund facts (the broker often abbreviates it):
+    inferred with the instrument. A currency hedge is also read from it."""
     bounds: tuple[Fraction, Fraction] | None = None
     """``(min, max)`` weight in the optimised sleeve (required in fixed mode)."""
     proxy: str | None = None

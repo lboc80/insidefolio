@@ -46,8 +46,8 @@ def test_cut_and_resample_like_the_legacy() -> None:
 def test_exchange_tables() -> None:
     assert suffix_of("EUNL.DE") == "DE" and suffix_of("SPY") == ""
     assert suffix_currency("EUNL.DE") == "EUR" and suffix_currency("SPY") == "USD"
-    assert suffix_currency("IWVL.L") == "USD" and suffix_currency("X.SW") == "CHF"
-    assert suffix_currency("X.XX") == "EUR"
+    assert suffix_currency("IWVL.L") is None and suffix_currency("X.SW") == "CHF"
+    assert suffix_currency("X.XX") is None
     assert exchange_suffix("IM") == ".MI" and exchange_suffix("gy") == ".DE"
     assert exchange_suffix("UW") == "" and exchange_suffix("ZZ") is None
     assert alternatives("IUSN.MI", ["XMEU.DE"]) == ["XMEU.DE", "IUSN.DE"]

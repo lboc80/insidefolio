@@ -145,11 +145,15 @@ the look-through and, unless you configure `currency_exposure`, as if it were al
 in its quote currency. Bonds do not need a price history (see above).
 
 Every price is converted to euro before it is used, from the currency it was
-served in; prices in US dollars are converted, those in other currencies (Swiss
-francs, pounds...) are not yet, and the report says so. A fund's currency
-exposure comes from its holdings for an equity fund, from its description for a
-hedged, bond, money-market or commodity fund (a gold ETC quoted in euro counts
-as dollars), and from your `currency_exposure` when you set one (see
+served in: for Yahoo, the one Yahoo declares for the listing (London lists in
+dollars, pounds and pence alike), else the one its exchange implies. Prices in
+US dollars are converted; those in other currencies (Swiss francs, pounds,
+pence...) are not yet, nor those whose currency is not known, and the report
+names each one. A fund's currency exposure comes from its holdings for an
+equity fund, from its description for a hedged ("EUR Hedged", "EUR Daily
+Hedged", "EUR (Hedged)", "EUR-H"), bond, money-market or commodity fund (a gold
+ETC quoted in euro counts as dollars), and from your `currency_exposure` when
+you set one (see
 [docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md),
 section 10).
 

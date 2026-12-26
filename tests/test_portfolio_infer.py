@@ -127,6 +127,20 @@ def test_cash_like_from_the_fund_facts() -> None:
     assert CASH in asked
 
 
+def test_the_official_name_is_kept_from_the_fund_facts() -> None:
+    config = AppConfig()
+    diag = Diagnostics()
+
+    def facts(isin: str) -> FundFacts | None:
+        return FundFacts(f"Official {isin} EUR Daily Hedged", "Equity, World", "", "")
+
+    fake = figi(**{WORLD: "WRLD"})
+    plain = Portfolio.from_positions(portfolio().positions[:1])
+    done = complete_config(config, plain, resolver(fake, diag, config), diag, facts=facts)
+    assert done.instruments[WORLD].label == "TEST WORLD UCITS ETF"  # the broker's
+    assert done.instruments[WORLD].name == f"Official {WORLD} EUR Daily Hedged"
+
+
 def test_a_young_fund_gets_a_proxy_from_its_index_or_its_market() -> None:
     config = AppConfig()
     diag = Diagnostics()

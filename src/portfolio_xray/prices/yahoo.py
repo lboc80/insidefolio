@@ -3,8 +3,11 @@ listings.
 
 Download with a growing pause between attempts, immediate stop when Yahoo says
 the symbol has no data, alternative listings tried when the primary symbol is
-empty, and the alternative remembered for later calls. ``yfinance.download``
-is looked up on the module at call time so the test fakes can patch it.
+empty, and the alternative remembered for later calls. The currency of a
+series is the one Yahoo declares for the listing served, read once per symbol
+from its metadata; the exchange suffix only when Yahoo does not say.
+``yfinance.download`` and ``yfinance.Ticker`` are looked up on the module at
+call time so the test fakes can patch them.
 
 Spike cleaning and caching are not done here: the panel layer applies them.
 """
@@ -24,7 +27,7 @@ from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.instruments.exchanges import alternatives, suffix_currency
 from portfolio_xray.prices.base import Interval, Period, PriceSeries
 
-__all__ = ["YahooProvider", "extract_close", "yfinance_error"]
+__all__ = ["YahooProvider", "declared_currency", "extract_close", "yfinance_error"]
 
 #: Pause (seconds) before attempt ``k + 1`` after a failed attempt ``k``.
 RETRY_PAUSES: tuple[float, ...] = (2, 5, 10)
@@ -59,6 +62,17 @@ def extract_close(raw: pd.DataFrame) -> pd.Series:
     if isinstance(px, pd.DataFrame):
         px = px.iloc[:, 0]
     return px.dropna()
+
+
+def declared_currency(symbol: str) -> str | None:
+    """The currency Yahoo declares for ``symbol`` (its history metadata), as
+    given: ``GBp`` for pence. ``None`` when Yahoo does not answer or say."""
+    try:
+        meta = yf.Ticker(symbol).get_history_metadata()
+        currency = meta.get("currency")
+    except Exception:
+        return None
+    return currency if isinstance(currency, str) and currency else None
 
 
 def _pause(seconds: float) -> None:
@@ -100,6 +114,9 @@ class YahooProvider:
         #: Requested ticker -> Yahoo symbol actually served; filled when an
         #: alternative listing is used.
         self.symbol_used: dict[str, str] = {}
+        #: Yahoo symbol -> the currency Yahoo declares for it (``None``: it did
+        #: not say); asked once per symbol.
+        self.declared: dict[str, str | None] = {}
 
     # ------------------------------------------------------------ raw download
     def download(
@@ -188,5 +205,12 @@ class YahooProvider:
             symbol=symbol,
             source=self.name,
             resolved_symbol=used if used != symbol else None,
-            currency=suffix_currency(used),
+            currency=self.currency(used),
         )
+
+    def currency(self, symbol: str) -> str | None:
+        """Currency of the prices of ``symbol``: the one Yahoo declares, else
+        the one its exchange suffix implies; ``None`` when neither tells."""
+        if symbol not in self.declared:
+            self.declared[symbol] = declared_currency(symbol)
+        return self.declared[symbol] or suffix_currency(symbol)

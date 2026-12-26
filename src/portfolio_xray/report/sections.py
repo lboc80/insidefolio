@@ -645,13 +645,17 @@ def currency(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     return _section("currency", t, blocks)
 
 
-#: How a fund's currency was deduced when it is not configured: said in the
-#: currency section (the countries of the holdings are the expected case).
+#: How a fund's currency was deduced when it is not configured, and which
+#: prices could not be converted to euro: said in the currency section (the
+#: countries of the holdings are the expected case).
 _CURRENCY_NOTES = (
     "currency_from_hedge",
     "currency_from_focus",
     "currency_commodity_usd",
     "currency_assumed_quote",
+    "currency_unknown_quote",
+    "fx_unsupported_currency",
+    "fx_unknown_currency",
 )
 
 
