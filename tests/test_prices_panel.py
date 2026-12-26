@@ -116,6 +116,11 @@ def test_model_panel_cuts_years_and_ffill_no_bfill() -> None:
     assert len(p_full) == int((s2.index.day_of_week < 5).sum())
 
 
+def test_model_panel_needs_a_fetch_for_a_list_of_tickers() -> None:
+    with pytest.raises(ValueError, match="fetch must be provided"):
+        model_panel(["T1", "T2"], years=None)
+
+
 def test_estimation_panel_resampling() -> None:
     dates = pd.date_range("2024-01-01", "2024-03-31", freq="B")
     panel = pd.DataFrame({"A": np.arange(len(dates), dtype=float)}, index=dates)

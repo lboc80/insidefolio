@@ -239,3 +239,17 @@ def test_factor_betas_of_a_fund_identical_to_the_market_are_zero() -> None:
     assert _size_beta(convert=True) == pytest.approx(0.0, abs=1e-3)
     # read as quoted, the exchange rate passed for a negative Size exposure
     assert _size_beta(convert=False) == pytest.approx(-0.5, abs=0.05)
+
+
+def test_factor_betas_read_the_proxy_in_euro_when_the_fund_has_no_series() -> None:
+    fetcher = _fetcher({"ACWI": ACWI, "IWM": SMALL_CAPS}, eurusd=EURUSD_SIZE)
+    config = AppConfig(instruments={ISIN_USD: InstrumentConfig(ticker="FUND", proxy="ACWI")})
+    factors = config.model.factors.model_copy(
+        update={"proxies": {"Size": "IWM"}, "market_proxy": "ACWI"}
+    )
+    config = config.model_copy(
+        update={"model": config.model.model_copy(update={"factors": factors})}
+    )
+    betas = _run_factors(config, fetcher, ["FUND"], {"FUND": ISIN_USD}, {"FUND": 1.0}, set())
+    # the proxy is the market itself: in euro, like the factors, it has no Size exposure
+    assert betas["Size"] == pytest.approx(0.0, abs=1e-3)
