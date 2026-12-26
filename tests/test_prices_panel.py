@@ -165,11 +165,14 @@ def test_full_and_model_panel_regressions_match_legacy(
             assert res is not None
             return res
 
+        def fetch_eur(ticker: str, period: Any, interval: Any) -> pd.Series | None:
+            raw = fetcher(ticker, period, interval)
+            return None if raw is None else to_eur_daily(raw, ticker, interval)
+
         # 1. Build extended panel
         ext_panel, _sources_daily = build_extended_panel(
             tickers,
-            fetcher,
-            to_eur_daily,
+            fetch_eur,
             PROXIES,
             FALLBACKS,
             interval="1d",

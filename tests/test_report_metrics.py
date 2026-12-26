@@ -9,7 +9,7 @@ import pytest
 
 from portfolio_xray.config import AppConfig
 from portfolio_xray.report.metrics import Metrics, from_analysis
-from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
+from tests.test_pipeline import FACTOR_BETA_IN_EUR, analysis, scenario  # noqa: F401  (module fixtures)
 
 # legacy key -> Metrics field
 RENAMED = {
@@ -85,7 +85,9 @@ def test_lists_and_dicts_match_the_legacy_ones(metrics: Metrics, reference: dict
     legacy = reference["conclusions"]["merged_metrics"]
     assert list(metrics.inert_views) == legacy["bl_view_inerti"]
     assert list(metrics.risk_amplifiers) == legacy["amplificatori"]
-    assert metrics.factor_beta == pytest.approx(legacy["factor_beta"], rel=1e-2)
+    # the factor betas are measured in euro, unlike the legacy's (see
+    # tests/test_pipeline.py, FACTOR_BETA_IN_EUR)
+    assert metrics.factor_beta == pytest.approx(FACTOR_BETA_IN_EUR, rel=1e-2, abs=1e-4)
     assert metrics.stress_uncovered == legacy["stress_scoperti"]
     assert metrics.worst_kind == "historical" and legacy["peggiore_tipo"] == "storico"
     assert metrics.worst_name is not None and "2008" in metrics.worst_name

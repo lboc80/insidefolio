@@ -111,8 +111,25 @@ def test_currency_exposure(analysis: Any, reference: dict[str, Any]) -> None:
     )
 
 
+#: Factor betas of the reference run with funds, factors and market all in
+#: euro. The legacy script (``reference["factors"]["factor_beta"]``) regressed
+#: the euro funds on the factor and market ETFs as quoted, in dollars, so the
+#: exchange rate sat in the residual and moved every coefficient; these are the
+#: numbers once the three series are in the same currency.
+FACTOR_BETA_IN_EUR = {
+    "Value": -0.0133,
+    "Growth": 0.0702,
+    "Momentum": -0.0378,
+    "Quality": -0.0933,
+    "Size": 0.0165,
+    "Low Volatility": -0.3840,
+}
+
+
 def test_factor_beta(analysis: Any, reference: dict[str, Any]) -> None:
-    assert analysis.factor_beta == pytest.approx(reference["factors"]["factor_beta"], rel=1e-2)
+    assert analysis.factor_beta == pytest.approx(FACTOR_BETA_IN_EUR, rel=1e-2, abs=1e-4)
+    # different from the legacy's on purpose: see FACTOR_BETA_IN_EUR
+    assert analysis.factor_beta != pytest.approx(reference["factors"]["factor_beta"], rel=1e-2)
 
 
 def test_stress(analysis: Any, reference: dict[str, Any]) -> None:

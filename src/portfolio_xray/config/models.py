@@ -176,6 +176,10 @@ class InstrumentConfig(_Model):
     asset_class: Literal["equity", "bond", "commodity", "other"] | None = None
     """What the fund invests in. Only equity funds are looked through; unset
     means equity. Inferred from the fund facts when the instrument is."""
+    focus: str | None = None
+    """Investment focus in the fund facts, e.g. ``Bonds, USD, World``:
+    inferred with the instrument. The currency of a bond or money-market fund
+    is read from it when ``currency_exposure`` is not set."""
     currency_exposure: dict[str, Fraction] | None = None
     """Approximate currency weights (``USD``, ``EUR``, ``JPY``, ``GBP``,
     ``CHF``, ``CAD``, ``EM``, ``OTHER``); sum ≈ 1."""
@@ -454,6 +458,8 @@ class ModelConfig(_Model):
     weekly_covariance: bool = True
     proxy_extension: bool = True
     proxies_in_eur: bool = True
+    """Convert every dollar price series to euro where it is fetched (funds,
+    proxies, market and factor indices); ``False`` uses them as quoted."""
     min_months_direct: int = d.MIN_MONTHS_DIRECT
     spike_threshold: float | None = d.SPIKE_THRESHOLD
     """Daily jump beyond which a price that reverts within five days is

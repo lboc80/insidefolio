@@ -220,7 +220,7 @@ model:
   history_years: 10                   # history used for mu / covariance
   weekly_covariance: true             # Ledoit-Wolf on weekly returns (asynchronous closes)
   proxy_extension: true               # splice short histories with the proxy
-  proxies_in_eur: true                # convert USD proxies with the EUR/USD rate
+  proxies_in_eur: true                # convert every USD price series to EUR (false: use them as quoted)
   min_months_direct: 24
   spike_threshold: 0.08               # transient bad-data jumps beyond this are repaired
   fixed_income_vol_default: 0.04

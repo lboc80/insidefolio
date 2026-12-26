@@ -122,10 +122,14 @@ def monthly_panel(
     """The extended monthly panel the reference run builds: monthly prices with
     proxy extension, restricted to ``tickers``."""
     fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
+
+    def fetch_eur(ticker: str, period: Period, interval: Interval) -> pd.Series | None:
+        raw = fetch(ticker, period, interval)
+        return None if raw is None else to_eur(raw, ticker, interval)
+
     panel, _sources = build_extended_panel(
         tickers,
-        fetch,
-        to_eur,
+        fetch_eur,
         PROXIES,
         FALLBACKS,
         "1mo",

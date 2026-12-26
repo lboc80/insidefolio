@@ -93,6 +93,18 @@ def make_to_eur(scenario: ReferenceScenario):  # type: ignore[no-untyped-def]
     return to_eur
 
 
+def make_eur_fetch(scenario: ReferenceScenario):  # type: ignore[no-untyped-def]
+    """``make_fetch`` with the legacy conversion applied where the series is
+    fetched, as ``SeriesFetcher.get_eur`` does: the splice receives euro."""
+    fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
+
+    def eur(ticker: str, period: Period = "max", interval: Interval = "1d") -> pd.Series | None:
+        series = fetch(ticker, period, interval)
+        return None if series is None else to_eur(series, ticker, interval)
+
+    return eur
+
+
 # --------------------------------------------------------------- regressions
 def test_spike_removal_matches_the_legacy_cleaned_series(
     scenario: ReferenceScenario, reference: dict[str, Any]
@@ -108,12 +120,12 @@ def test_spike_removal_matches_the_legacy_cleaned_series(
 def test_splice_of_the_short_histories_matches_the_legacy_panel(
     scenario: ReferenceScenario, reference: dict[str, Any]
 ) -> None:
-    fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
+    fetch = make_eur_fetch(scenario)
     panel = to_frame(reference["prices"]["full_panel"])
 
     d = Diagnostics()
     series, source = extend_with_proxy(
-        DIRTY, fetch, to_eur, PROXIES[DIRTY], FALLBACKS.get(DIRTY), "1d", 24, d
+        DIRTY, fetch, PROXIES[DIRTY], FALLBACKS.get(DIRTY), "1d", 24, d
     )
     assert source == "extended:XLK"
     assert d.has("level_shifts_repaired")
@@ -123,7 +135,7 @@ def test_splice_of_the_short_histories_matches_the_legacy_panel(
     np.testing.assert_allclose(aligned.to_numpy(), panel[DIRTY].to_numpy(), rtol=1e-9)
 
     small, source_small = extend_with_proxy(
-        "IUSN.DE", fetch, to_eur, PROXIES["IUSN.DE"], FALLBACKS["IUSN.DE"], "1d", 24
+        "IUSN.DE", fetch, PROXIES["IUSN.DE"], FALLBACKS["IUSN.DE"], "1d", 24
     )
     assert source_small == "extended:SCZ" and small is not None
     aligned = small.reindex(panel.index.union(small.index)).ffill(limit=5).reindex(panel.index)
@@ -131,9 +143,9 @@ def test_splice_of_the_short_histories_matches_the_legacy_panel(
 
 
 def test_long_direct_history_is_not_extended(scenario: ReferenceScenario) -> None:
-    fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
+    fetch = make_eur_fetch(scenario)
     series, source = extend_with_proxy(
-        "XMEU.DE", fetch, to_eur, PROXIES["XMEU.DE"], FALLBACKS["XMEU.DE"], "1d", 24
+        "XMEU.DE", fetch, PROXIES["XMEU.DE"], FALLBACKS["XMEU.DE"], "1d", 24
     )
     assert source == "direct"
     assert series is not None
@@ -143,13 +155,12 @@ def test_long_direct_history_is_not_extended(scenario: ReferenceScenario) -> Non
 def test_panel_sources_match_the_legacy(
     scenario: ReferenceScenario, reference: dict[str, Any]
 ) -> None:
-    fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
+    fetch = make_eur_fetch(scenario)
     tickers = list(ETF_TICKER_BY_ISIN.values())
     for interval, key in (("1d", "extension_sources_daily"), ("1mo", "extension_sources_monthly")):
         panel, sources = build_extended_panel(
             tickers,
             fetch,
-            to_eur,
             PROXIES,
             FALLBACKS,
             interval,
@@ -164,10 +175,10 @@ def test_panel_sources_match_the_legacy(
 
 
 def test_panel_without_extension_uses_the_direct_series(scenario: ReferenceScenario) -> None:
-    fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
+    fetch = make_eur_fetch(scenario)
     tickers = ["EUNL.DE", "QDVE.DE"]
     panel, sources = build_extended_panel(
-        tickers, fetch, to_eur, PROXIES, FALLBACKS, "1d", 24, use_extension=False
+        tickers, fetch, PROXIES, FALLBACKS, "1d", 24, use_extension=False
     )
     assert sources == dict.fromkeys(tickers, "direct")
     assert panel is not None
@@ -175,21 +186,19 @@ def test_panel_without_extension_uses_the_direct_series(scenario: ReferenceScena
 
 
 def test_unknown_ticker_has_no_series(scenario: ReferenceScenario) -> None:
-    fetch, to_eur = make_fetch(scenario), make_to_eur(scenario)
-    series, source = extend_with_proxy("ZZZZ.DE", fetch, to_eur, None, None, "1d", 24)
+    fetch = make_eur_fetch(scenario)
+    series, source = extend_with_proxy("ZZZZ.DE", fetch, None, None, "1d", 24)
     assert series is None and source is None
-    panel, sources = build_extended_panel(["ZZZZ.DE"], fetch, to_eur, {}, {}, "1d", 24)
+    panel, sources = build_extended_panel(["ZZZZ.DE"], fetch, {}, {}, "1d", 24)
     assert panel is None and sources == {"ZZZZ.DE": "n/a"}
 
 
 def test_proxy_only_when_there_is_no_direct_history(scenario: ReferenceScenario) -> None:
-    to_eur = make_to_eur(scenario)
-
     def fetch(ticker: str, period: Period = "max", interval: Interval = "1d") -> pd.Series | None:
         if ticker == "NEW.DE":
             return None
         return cut_and_resample(scenario.market.series(ticker), period, interval)
 
-    series, source = extend_with_proxy("NEW.DE", fetch, to_eur, "XLK", None, "1d", 24)
+    series, source = extend_with_proxy("NEW.DE", fetch, "XLK", None, "1d", 24)
     assert source == "proxy:XLK" and series is not None
     assert len(series) == len(scenario.market.series("XLK"))

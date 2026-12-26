@@ -639,9 +639,20 @@ def currency(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
             )
         ),
         Callout(t(p + "note"), "info"),
+        *_callouts(t, [d for d in a.diagnostics if d.code in _CURRENCY_NOTES]),
         charts.currency_bars(exposure, a.total_value, t),
     ]
     return _section("currency", t, blocks)
+
+
+#: How a fund's currency was deduced when it is not configured: said in the
+#: currency section (the countries of the holdings are the expected case).
+_CURRENCY_NOTES = (
+    "currency_from_hedge",
+    "currency_from_focus",
+    "currency_commodity_usd",
+    "currency_assumed_quote",
+)
 
 
 # --------------------------------------------------------------------- factors

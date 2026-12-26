@@ -8,8 +8,10 @@ Splicing on returns preserves continuity and relative amplitude, not price
 levels, which is what covariance and volatility need.
 
 The functions here are pure: the caller injects a :data:`SeriesFetcher`
-(which returns an already-cleaned close series, or ``None``) and a
-:data:`ToEur` converter, so no download happens in this module.
+which returns an already-cleaned close series in euro, or ``None``, so no
+download and no currency conversion happen in this module. The series of the
+fund and of its proxy must be in the same currency for their returns to be
+joined; converting them where they are fetched does it once for both.
 """
 
 from __future__ import annotations
@@ -26,16 +28,12 @@ __all__ = [
     "DIRECT",
     "NOT_AVAILABLE",
     "SeriesFetcher",
-    "ToEur",
     "build_extended_panel",
     "extend_with_proxy",
 ]
 
 SeriesFetcher = Callable[[str, Period, Interval], "pd.Series | None"]
-"""``fetch(ticker, period, interval)`` → cleaned close series, or ``None``."""
-
-ToEur = Callable[[pd.Series, str, Interval], pd.Series]
-"""``to_eur(series, ticker, interval)`` → the series converted to EUR."""
+"""``fetch(ticker, period, interval)`` → cleaned close series in euro, or ``None``."""
 
 DIRECT = "direct"
 """Source label: direct history only."""
@@ -52,7 +50,6 @@ def _has_data(series: pd.Series | None) -> bool:
 def extend_with_proxy(
     ticker: str,
     fetch: SeriesFetcher,
-    to_eur: ToEur,
     proxy: str | None,
     proxy_fallback: str | None,
     interval: Interval = "1d",
@@ -70,7 +67,7 @@ def extend_with_proxy(
     The direct history is "sufficient" when ``proxy`` is ``None`` or when it
     spans at least ``min_months_direct * 5`` months (the legacy ``5x`` factor
     is kept as-is). The proxy (or ``proxy_fallback`` when the proxy has no
-    data) is fetched with period ``"max"`` and converted with ``to_eur``.
+    data) is fetched with period ``"max"``, like the direct series, in euro.
     Direct returns are checked against the proxy with
     :func:`~portfolio_xray.prices.cleaning.fix_level_shifts_against_proxy`
     before the splice.
@@ -100,7 +97,7 @@ def extend_with_proxy(
     # Case 2: no usable proxy -> the direct series as it is.
     if proxy_series is None or proxy_name is None or not _has_data(proxy_series):
         return (direct, DIRECT) if direct_ok else (None, None)
-    proxy_eur = to_eur(proxy_series, proxy_name, interval)
+    proxy_eur = proxy_series
 
     # Case 3: no usable direct history -> proxy only.
     if direct is None or not direct_ok:
@@ -127,7 +124,6 @@ def extend_with_proxy(
 def build_extended_panel(
     tickers: Sequence[str],
     fetch: SeriesFetcher,
-    to_eur: ToEur,
     proxies: Mapping[str, str | None],
     fallbacks: Mapping[str, str | None],
     interval: Interval = "1d",
@@ -160,7 +156,6 @@ def build_extended_panel(
         s, source = extend_with_proxy(
             t,
             fetch,
-            to_eur,
             proxies.get(t),
             fallbacks.get(t),
             interval=interval,

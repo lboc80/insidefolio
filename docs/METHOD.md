@@ -92,8 +92,9 @@ earlier. Before the splice, the fund's own returns are compared with the
 proxy's and any that diverge persistently (a level shift from a data error or a
 currency mix-up) are replaced by the proxy's; the report lists how many. The
 history source of each fund (`direct`, `extended:<proxy>`, `proxy:<proxy>`) is
-shown in the report. Proxies are converted to euro when `proxies_in_eur` is
-true, so that a US-dollar index does not add currency noise to a euro fund.
+shown in the report. The fund and its proxy are both in euro before their
+returns are joined (see section 10), so that a US-dollar index does not add
+currency noise to a euro fund.
 
 The proxy is an assumption: the extended part is what the proxy did, not what
 the fund would have done. Pick a proxy that tracks the same market.
@@ -203,8 +204,65 @@ single holding of that company.
   (`MC_SEED = 42`), so a run is reproducible. Each asset's expected return is
   multiplied by 0.70 and then limited to -2 % to 12 % (defaults). The summary includes the
   average of the worst 5 % of outcomes (CVaR 5 %).
+- **Betas** (the market beta of the parametric scenarios, the factor
+  sensitivities and the factor betas of the exposure section) are regressions
+  of the fund on the market and the factors, all in euro (section 10).
 
-## 10. What this cannot tell you
+## 10. Currencies
+
+**Every price is in euro, converted once.** Each series is converted where it
+is fetched, from the currency it was served in, before covariance, drawdown,
+the stress replay, the betas, the Monte Carlo or the mark-to-market see it:
+
+- a justETF series is already in euro and is left alone;
+- a Yahoo series is in the currency of the listing actually served: when the
+  requested listing has no data and Yahoo serves another one
+  (`ticker_alternatives`), that one's currency counts. A
+  `sources.ticker_currency_overrides` entry for the served listing wins over
+  its exchange suffix;
+- a dollar series is divided by the EUR/USD rate of the same interval (ECB when
+  `sources.fx_from_ecb`, else Yahoo `EURUSD=X`);
+- other currencies (CHF, GBP...) are **not converted**: the series stays in its
+  currency and the report says so once.
+
+`model.proxies_in_eur: false` turns the whole conversion off: every series is
+then used as quoted, as the legacy script did for the funds' own series.
+
+Regressing a euro fund on a dollar market reads the exchange rate as part of
+the fund's return: the euro tends to rise against the dollar when markets do,
+so the beta comes out too low (a world fund around 0.75 against an index it
+tracks). With both in euro a fund identical to the market has beta 1. The
+shocks of the parametric scenarios (`market_shock`, a factor's `shock`) are
+therefore falls **in euro** of the market and factor indices.
+
+On weekly returns a world fund still shows a beta somewhat below 1 against a
+US-listed world index (VWCE on ACWI: about 0.92 from the justETF NAV, 0.81 from
+the Xetra close, 0.985 on monthly returns): a European price is set hours
+before the American close, so part of a week's move shows up the week after.
+That is a timing effect, not a currency one.
+
+Only price series of assets should be converted: a rate or volatility index
+(`^TNX`, `^VIX`) used as a scenario factor would be divided by the EUR/USD rate
+too. None of the defaults is one.
+
+**Currency exposure.** It is the currency of what a fund holds, not the one it
+is quoted in. For each fund, in this order:
+
+1. the `currency_exposure` you configure, always;
+2. a currency hedge in its name ("EUR Hedged" and the like), for any fund,
+   equity included;
+3. for a bond or money-market fund, the currency of its investment focus in the
+   fund facts (`Bonds, USD, World` → USD), kept as `focus` in the inferred
+   instrument;
+4. for a commodity fund, the dollar the commodities are priced in;
+5. for an equity fund, the countries of its holdings;
+6. otherwise the quote currency, with a warning.
+
+Cases 2 to 4 and 6 are stated in the currency section of the report. A bond
+fund whose focus names no currency (`Bonds, World`) falls to the quote
+currency.
+
+## 11. What this cannot tell you
 
 - Estimates rest on at most ten years of prices, in a period that was not
   typical. Parameters are shrunk and discounted on purpose, but nothing makes
