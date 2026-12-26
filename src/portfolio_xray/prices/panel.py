@@ -20,14 +20,15 @@ from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.prices.base import Interval, Period, PriceProvider, PriceSeries
 from portfolio_xray.prices.cache import SeriesCache
 from portfolio_xray.prices.cleaning import remove_transient_spikes
-from portfolio_xray.prices.splice import (
-    ToEur,
-    build_extended_panel,
-)
+from portfolio_xray.prices.splice import build_extended_panel
+
+ToEur = Callable[[PriceSeries, Interval], pd.Series]
+"""``to_eur(found, interval)`` → the series of ``found`` converted to EUR."""
 
 __all__ = [
     "WEEKS_PER_YEAR",
     "SeriesFetcher",
+    "ToEur",
     "download_panel",
     "estimation_panel",
     "model_panel",
@@ -70,8 +71,11 @@ class SeriesFetcher:
         isin_by_ticker: Mapping[str, str] | None = None,
         spike_threshold: float | None = 0.08,
         diagnostics: Diagnostics | None = None,
+        to_eur: ToEur | None = None,
     ) -> None:
         self.sources = list(sources)
+        #: Converts a fetched series to euro; ``None`` leaves every series as fetched.
+        self.to_eur = to_eur
         self.yahoo = yahoo
         self.justetf = justetf
         self.cache = SeriesCache() if cache is None else cache
@@ -150,6 +154,23 @@ class SeriesFetcher:
         ps = self.fetch(symbol, period=period, interval=interval)
         return None if ps is None else ps.series.copy()
 
+    def get_eur(
+        self, symbol: str, period: Period = "max", interval: Interval = "1d"
+    ) -> pd.Series | None:
+        """The close-price series for ``symbol`` in euro.
+
+        The one place where prices are converted: the currency is that of the
+        series as served (see :func:`portfolio_xray.prices.fx.series_currency`),
+        so a justETF series stays as it is and a Yahoo alternative listing
+        counts in its own currency. The cache keeps the series as fetched.
+        """
+        ps = self.fetch(symbol, period=period, interval=interval)
+        if ps is None:
+            return None
+        if self.to_eur is None or len(ps.series) == 0:
+            return ps.series.copy()
+        return self.to_eur(ps, interval)
+
     def __call__(
         self, symbol: str, period: Period = "max", interval: Interval = "1d"
     ) -> pd.Series | None:
@@ -182,7 +203,6 @@ def model_panel(
     years: int | None = None,
     tickers: Sequence[str] | None = None,
     fetch: Callable[[str, Period, Interval], pd.Series | None] | None = None,
-    to_eur: ToEur | None = None,
     proxies: Mapping[str, str | None] | None = None,
     fallbacks: Mapping[str, str | None] | None = None,
     min_months_direct: int = 24,
@@ -202,7 +222,8 @@ def model_panel(
     ----------
     panel_or_tickers:
         Either an existing DataFrame of prices or a sequence of ticker strings.
-        If tickers are passed, ``fetch`` and ``to_eur`` must be provided.
+        If tickers are passed, ``fetch`` must be provided; it returns the
+        series already in euro (e.g. :meth:`SeriesFetcher.get_eur`).
     years:
         Number of look-back years from the last common date (e.g. 10). If ``None``,
         the full available panel is used.
@@ -214,13 +235,12 @@ def model_panel(
     if isinstance(panel_or_tickers, pd.DataFrame):
         px = panel_or_tickers
     else:
-        if fetch is None or to_eur is None:
-            raise ValueError("fetch and to_eur must be provided when passing ticker sequence")
+        if fetch is None:
+            raise ValueError("fetch must be provided when passing ticker sequence")
         tkrs = list(panel_or_tickers)
         px_ext, _ = build_extended_panel(
             tkrs,
             fetch,
-            to_eur,
             proxies or {},
             fallbacks or {},
             interval="1d",

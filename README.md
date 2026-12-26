@@ -144,6 +144,15 @@ A mutual fund that does have prices is analysed, but usually without holdings fo
 the look-through and, unless you configure `currency_exposure`, as if it were all
 in its quote currency. Bonds do not need a price history (see above).
 
+Every price is converted to euro before it is used, from the currency it was
+served in; prices in US dollars are converted, those in other currencies (Swiss
+francs, pounds...) are not yet, and the report says so. A fund's currency
+exposure comes from its holdings for an equity fund, from its description for a
+hedged, bond, money-market or commodity fund (a gold ETC quoted in euro counts
+as dollars), and from your `currency_exposure` when you set one (see
+[docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md),
+section 10).
+
 A fund with no usable price history (fewer than 30 daily prices, and no proxy
 with data) is **left out**, as is a line that cannot be identified. The report
 names each one with its value and weight, and every figure is about the rest.

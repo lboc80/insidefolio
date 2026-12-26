@@ -1,7 +1,9 @@
 """Currency conversion to EUR.
 
-The legacy converts USD-quoted proxies by dividing the price by the EUR/USD
-rate (USD per EUR); other foreign currencies are left as they are with a
+Every price series is converted once, where it is fetched
+(``SeriesFetcher.get_eur``), from the currency it was served in
+(:func:`series_currency`): a USD series is divided by the EUR/USD rate (USD
+per EUR); other foreign currencies (CHF, GBP...) are left as they are with a
 one-off note. The rate comes from the ECB when that source is configured and
 available, otherwise from the Yahoo ``EURUSD=X`` series.
 """
@@ -17,7 +19,7 @@ from portfolio_xray.instruments.exchanges import suffix_currency
 from portfolio_xray.prices.base import Interval, PriceProvider, PriceSeries
 from portfolio_xray.prices.ecb import EURUSD, EcbFxProvider
 
-__all__ = ["YAHOO_EURUSD", "eurusd", "quote_currency", "to_eur"]
+__all__ = ["YAHOO_EURUSD", "eurusd", "quote_currency", "series_currency", "to_eur"]
 
 YAHOO_EURUSD = "EURUSD=X"
 
@@ -53,6 +55,22 @@ def quote_currency(ticker: str, overrides: Mapping[str, str] | None = None) -> s
     return suffix_currency(ticker)
 
 
+def series_currency(found: PriceSeries, overrides: Mapping[str, str] | None = None) -> str:
+    """Currency of the prices in ``found``.
+
+    A justETF series is in the currency the service reports (euro when it
+    says nothing). A Yahoo series is in the currency of the listing actually
+    served: the alternative one when Yahoo fell back to it, the requested one
+    otherwise; a configured override for that listing wins over its suffix.
+    """
+    if found.source == "justetf":
+        return found.currency or "EUR"
+    used = found.resolved_symbol or found.symbol
+    if overrides and used in overrides:
+        return overrides[used]
+    return suffix_currency(used)
+
+
 def to_eur(
     series: pd.Series | None,
     ticker: str,
@@ -61,19 +79,22 @@ def to_eur(
     diagnostics: Diagnostics | None = None,
     enabled: bool = True,
     seen: set[str] | None = None,
+    currency: str | None = None,
 ) -> pd.Series | None:
     """Convert a USD-quoted series to EUR (``price / EURUSD``).
 
-    EUR series and empty inputs are returned unchanged, as is everything when
-    ``enabled`` is false. A currency other than USD is left as is with an
-    ``fx_unsupported_currency`` note; a USD series without a rate is left as
-    is with an ``fx_missing`` warning. Both are recorded once per ``seen`` set
-    (the caller keeps one per run);
-    without ``seen`` every call records its note.
+    The currency is ``currency`` when given (see :func:`series_currency`),
+    else the quote currency of ``ticker``. EUR series and empty inputs are
+    returned unchanged, as is everything when ``enabled`` is false. A
+    currency other than USD is left as is with an ``fx_unsupported_currency``
+    note; a USD series without a rate is left as is with an ``fx_missing``
+    warning. Both are recorded once per ``seen`` set (the caller keeps one per
+    run); without ``seen`` every call records its note.
     """
     if series is None or len(series) == 0 or not enabled:
         return series
-    currency = quote_currency(ticker, currency_overrides)
+    if currency is None:
+        currency = quote_currency(ticker, currency_overrides)
     if currency == "EUR":
         return series
     if currency != "USD":

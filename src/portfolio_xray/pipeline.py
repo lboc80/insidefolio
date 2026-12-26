@@ -15,7 +15,7 @@ classified.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
@@ -36,7 +36,7 @@ from portfolio_xray.fixed_income.settlement import settlement_date
 from portfolio_xray.fixed_income.ytm import yield_to_maturity
 from portfolio_xray.importers.standard import load_portfolio
 from portfolio_xray.instruments.borsa_italiana import BorsaItaliana
-from portfolio_xray.instruments.currency import quote_currency
+from portfolio_xray.instruments.currency import FundCurrency, fund_currency, quote_currency
 from portfolio_xray.instruments.resolver import IsinResolver, overrides_from_config
 from portfolio_xray.lookthrough.aggregate import (
     Concentration,
@@ -84,13 +84,13 @@ from portfolio_xray.portfolio.aggregate import (
 from portfolio_xray.portfolio.infer import complete_config, is_bond_like, position_size
 from portfolio_xray.portfolio.schema import Portfolio, Position
 from portfolio_xray.portfolio.tax import position_gains, sale_tax, tax_rates
-from portfolio_xray.prices.base import Interval, Period
+from portfolio_xray.prices.base import Interval, Period, PriceSeries
 from portfolio_xray.prices.ecb import EcbFxProvider
-from portfolio_xray.prices.fx import eurusd
+from portfolio_xray.prices.fx import eurusd, series_currency
 from portfolio_xray.prices.fx import to_eur as fx_to_eur
 from portfolio_xray.prices.http import http_get
 from portfolio_xray.prices.justetf import JustEtfProvider
-from portfolio_xray.prices.panel import SeriesFetcher, estimation_panel, model_panel
+from portfolio_xray.prices.panel import SeriesFetcher, ToEur, estimation_panel, model_panel
 from portfolio_xray.prices.splice import build_extended_panel
 from portfolio_xray.prices.yahoo import YahooProvider
 from portfolio_xray.risk.currency import exposure as currency_exposure
@@ -319,9 +319,7 @@ def run_analysis(
     isin_by_ticker, ticker_by_isin = _ticker_maps(config)
     held = [p.isin for p in raw.positions if p.isin in config.instruments]
     held_tickers = [ticker_by_isin[isin] for isin in held]
-    fetcher, to_eur = _build_sources(
-        config, held_tickers, isin_by_ticker, resolved_as_of, diagnostics
-    )
+    fetcher = _build_sources(config, held_tickers, isin_by_ticker, resolved_as_of, diagnostics)
     unpriced = [
         isin
         for isin in held
@@ -354,8 +352,7 @@ def run_analysis(
     panel_10y = model_panel(
         tickers,
         years=model.history_years,
-        fetch=fetcher.get,
-        to_eur=to_eur,
+        fetch=fetcher.get_eur,
         proxies=proxies,
         fallbacks=fallbacks,
         min_months_direct=model.min_months_direct,
@@ -368,8 +365,7 @@ def run_analysis(
     panel_full = model_panel(
         tickers,
         years=None,
-        fetch=fetcher.get,
-        to_eur=to_eur,
+        fetch=fetcher.get_eur,
         proxies=proxies,
         fallbacks=fallbacks,
         min_months_direct=model.min_months_direct,
@@ -424,8 +420,7 @@ def run_analysis(
 
     stage("Black-Litterman optimisation")
     last_prices = {
-        isin: _last_close(fetcher, ticker_by_isin.get(isin, ""), to_eur)
-        for isin in fund_values_isin
+        isin: _last_close(fetcher, ticker_by_isin.get(isin, "")) for isin in fund_values_isin
     }
     price_sources = {
         isin: fetcher.price_source_by_ticker.get(t, "")
@@ -472,7 +467,10 @@ def run_analysis(
 
     stage("Aggregating currency exposure")
     fund_holdings = fetch_fund_holdings(config, values, isin_by_ticker, diagnostics=diagnostics)
-    currency_map = _currency_map(config, tickers, isin_by_ticker, fund_holdings, diagnostics)
+    fund_names = {p.isin: p.name for p in portfolio.positions}
+    currency_map = _currency_map(
+        config, tickers, isin_by_ticker, fund_holdings, diagnostics, fund_names
+    )
     exposure, _missing_currency = currency_exposure(values, bond_vals, currency_map)
     currency_metrics = currency_exposure_metrics(exposure, total_value)
 
@@ -483,7 +481,6 @@ def run_analysis(
     stress = _run_stress(
         config,
         fetcher,
-        to_eur,
         tickers,
         proxies,
         fallbacks,
@@ -499,7 +496,6 @@ def run_analysis(
     monte_carlo = _run_montecarlo(
         config,
         fetcher,
-        to_eur,
         tickers,
         proxies,
         fallbacks,
@@ -773,10 +769,8 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
         isin_by_ticker = {t: i for i, t in tickers.items()}
         instruments = {i: InstrumentConfig(ticker=t) for i, t in tickers.items()}
         known = config.model_copy(update={"instruments": {**instruments, **config.instruments}})
-        fetcher, to_eur = _build_sources(
-            known, list(isin_by_ticker), isin_by_ticker, as_of, Diagnostics()
-        )
-        last = {i: _last_close(fetcher, t, to_eur) for i, t in tickers.items()}
+        fetcher = _build_sources(known, list(isin_by_ticker), isin_by_ticker, as_of, Diagnostics())
+        last = {i: _last_close(fetcher, t) for i, t in tickers.items()}
 
     valued: dict[str, Position] = {}
     for p in unvalued:
@@ -932,15 +926,35 @@ def _currency_map(
     isin_by_ticker: dict[str, str],
     funds: Sequence[FundInput],
     diagnostics: Diagnostics,
+    names: Mapping[str, str] | None = None,
 ) -> dict[str, dict[str, float]]:
-    """Currency exposure per ticker: the configured one, else derived from the
-    countries of the fund's holdings, else the quote currency (assumed)."""
+    """Currency exposure per ticker.
+
+    In this order: the configured ``currency_exposure``; the currency the
+    fund describes itself in (:func:`~portfolio_xray.instruments.currency.
+    fund_currency`: a hedge in its name, the currency of a bond or
+    money-market focus, the dollar of commodities); the countries of the
+    fund's holdings; else the quote currency, assumed with a warning.
+    ``names`` are the funds' names in the portfolio file, by ISIN.
+    """
     frames = {f.ticker: f.holdings.frame for f in funds}
     out: dict[str, dict[str, float]] = {}
     for t in tickers:
-        configured = config.instruments[isin_by_ticker[t]].currency_exposure
-        if configured:
-            out[t] = configured
+        isin = isin_by_ticker[t]
+        instrument = config.instruments[isin]
+        if instrument.currency_exposure:
+            out[t] = instrument.currency_exposure
+            continue
+        own = (names or {}).get(isin)
+        described = fund_currency(
+            tuple(n for n in (own, instrument.label) if n),
+            instrument.focus,
+            instrument.asset_class,
+            instrument.cash_like,
+        )
+        if described is not None:
+            out[t] = {described.currency: 1.0}
+            _note_fund_currency(diagnostics, t, own or instrument.label or t, described, instrument)
             continue
         frame = frames.get(t)
         if frame is not None and not frame.empty:
@@ -958,8 +972,35 @@ def _currency_map(
                 f"{t}: no currency exposure and no holdings; assuming 100% {currency}"
                 " (its quote currency)",
                 ticker=t,
+                currency=currency,
             )
     return out
+
+
+def _note_fund_currency(
+    diagnostics: Diagnostics,
+    ticker: str,
+    name: str,
+    found: FundCurrency,
+    instrument: InstrumentConfig,
+) -> None:
+    """Say which currency a fund was taken to be in, and why."""
+    context = {"ticker": ticker, "name": name, "currency": found.currency}
+    if found.basis == "hedged":
+        message = f"{name} ({ticker}): hedged to {found.currency}, so counted 100% {found.currency}"
+        diagnostics.info("currency_from_hedge", message, **context)
+    elif found.basis == "focus":
+        message = (
+            f"{name} ({ticker}): invests in {found.currency} ({instrument.focus}),"
+            f" so counted 100% {found.currency}"
+        )
+        diagnostics.info("currency_from_focus", message, focus=instrument.focus or "", **context)
+    else:
+        message = (
+            f"{name} ({ticker}): commodities are priced in dollars, so counted 100% USD"
+            " whatever currency it is quoted in"
+        )
+        diagnostics.info("currency_commodity_usd", message, **context)
 
 
 def _resolve_as_of(as_of: date | None, portfolio: Portfolio) -> date:
@@ -992,7 +1033,9 @@ def _build_sources(
     isin_by_ticker: dict[str, str],
     as_of: date,
     diagnostics: Diagnostics,
-) -> tuple[SeriesFetcher, Callable[[pd.Series, str, Interval], pd.Series]]:
+) -> SeriesFetcher:
+    """The price fetcher of the run; :meth:`SeriesFetcher.get_eur` gives
+    every series in euro, converted once from the currency it was served in."""
     alternatives = {
         t: config.instruments[isin_by_ticker[t]].ticker_alternatives
         for t in tickers
@@ -1006,34 +1049,61 @@ def _build_sources(
         ecb = EcbFxProvider(diagnostics=diagnostics, cache_file=cache)
         ecb.start()  # slow download: overlap it with the price fetches
     sources = config.sources.etf_price_sources if isin_by_ticker else ("yahoo",)
-    fetcher = SeriesFetcher(
+    return SeriesFetcher(
         sources=sources,
         yahoo=yahoo,
         justetf=justetf,
         isin_by_ticker=isin_by_ticker,
         spike_threshold=config.model.spike_threshold,
         diagnostics=diagnostics,
-    )
-    fx_cache: dict[str, pd.Series | None] = {}
-    seen_currencies: set[str] = set()
-
-    def to_eur(series: pd.Series, ticker: str, series_interval: Interval) -> pd.Series:
-        if series_interval not in fx_cache:
-            fx_cache[series_interval] = eurusd(series_interval, ecb, yahoo, diagnostics)
-        fx = fx_cache[series_interval]
-        result = fx_to_eur(
-            series,
-            ticker,
-            fx,
+        to_eur=eur_converter(
+            lambda interval: eurusd(interval, ecb, yahoo, diagnostics),
             config.sources.ticker_currency_overrides,
             diagnostics,
-            config.model.proxies_in_eur,
-            seen_currencies,
+            enabled=config.model.proxies_in_eur,
+        ),
+    )
+
+
+def eur_converter(
+    eurusd_rate: Callable[[Interval], pd.Series | None],
+    overrides: Mapping[str, str] | None,
+    diagnostics: Diagnostics,
+    *,
+    enabled: bool = True,
+) -> ToEur:
+    """The conversion :meth:`SeriesFetcher.get_eur` applies to every series.
+
+    The currency is the one the series was served in
+    (:func:`~portfolio_xray.prices.fx.series_currency`); ``eurusd_rate`` is
+    asked for the EUR/USD rate once per interval, and only when a dollar
+    series needs it. Currencies other than USD are left as they are, with a
+    note (see :func:`~portfolio_xray.prices.fx.to_eur`).
+    """
+    rates: dict[Interval, pd.Series | None] = {}
+    seen: set[str] = set()
+
+    def to_eur(found: PriceSeries, interval: Interval) -> pd.Series:
+        currency = series_currency(found, overrides)
+        fx = None
+        if enabled and currency == "USD":
+            if interval not in rates:
+                rates[interval] = eurusd_rate(interval)
+            fx = rates[interval]
+        result = fx_to_eur(
+            found.series.copy(),
+            found.resolved_symbol or found.symbol,
+            fx,
+            overrides,
+            diagnostics,
+            enabled,
+            seen,
+            currency=currency,
         )
         assert result is not None  # to_eur never returns None for a non-None input
         return result
 
-    return fetcher, to_eur
+    return to_eur
 
 
 def _money_market_yields(
@@ -1059,41 +1129,16 @@ def _money_market_yields(
     return out
 
 
-def _last_close(
-    fetcher: SeriesFetcher,
-    ticker: str,
-    to_eur: Callable[[pd.Series, str, Interval], pd.Series] | None = None,
-) -> float | None:
-    """The last close of ``ticker``, converted to euro when ``to_eur`` is given."""
+def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:
+    """The last close of ``ticker``, in euro."""
     if not ticker:
         return None
-    series = _daily_in_eur(fetcher, ticker, "max", to_eur)
+    series = fetcher.get_eur(ticker, "max", "1d")
     if series is None or len(series) == 0:
-        series = _daily_in_eur(fetcher, ticker, "5d", to_eur)
+        series = fetcher.get_eur(ticker, "5d", "1d")
     if series is None or len(series) == 0:
         return None
     return float(series.iloc[-1])
-
-
-def _daily_in_eur(
-    fetcher: SeriesFetcher,
-    ticker: str,
-    period: Period,
-    to_eur: Callable[[pd.Series, str, Interval], pd.Series] | None,
-) -> pd.Series | None:
-    """Daily closes of ``ticker``, in euro when ``to_eur`` is given.
-
-    A justETF series is already in euro: ``to_eur`` goes by the ticker's
-    suffix, so it would convert one served by ISIN for a suffix-less ticker
-    a second time.
-    """
-    found = fetcher.fetch(ticker, period=period, interval="1d")
-    if found is None:
-        return None
-    series = found.series.copy()
-    if to_eur is None or found.source == "justetf" or len(series) == 0:
-        return series
-    return to_eur(series, ticker, "1d")
 
 
 def _reconcile_bonds(
@@ -1194,24 +1239,28 @@ def _run_factors(
     values: dict[str, float],
     cash_like: set[str],
 ) -> dict[str, float]:
-    """Factor betas (legacy ``run_factor_exposure``): no EUR conversion: the
-    legacy itself never converts these series."""
+    """Factor betas (legacy ``run_factor_exposure``).
+
+    Funds, factors and market are all read in euro. The legacy script read
+    them as quoted, so a euro fund was regressed on a dollar market and the
+    exchange rate pulled its market beta down.
+    """
     factors_cfg = config.model.factors
     asset_returns: dict[str, pd.Series] = {}
     for t in tickers:
-        r = _weekly_log_returns(fetcher.get(t, "3y", "1wk"), min_weeks=52)
+        r = _weekly_log_returns(fetcher.get_eur(t, "3y", "1wk"), min_weeks=52)
         if r is None:
             proxy = config.instruments[isin_by_ticker[t]].proxy
             if proxy:
-                r = _weekly_log_returns(fetcher.get(proxy, "3y", "1wk"), min_weeks=52)
+                r = _weekly_log_returns(fetcher.get_eur(proxy, "3y", "1wk"), min_weeks=52)
         if r is not None:
             asset_returns[t] = r
     factor_returns = {
         name: series
         for name, proxy in factors_cfg.proxies.items()
-        if (series := _weekly_log_returns(fetcher.get(proxy, "3y", "1wk"))) is not None
+        if (series := _weekly_log_returns(fetcher.get_eur(proxy, "3y", "1wk"))) is not None
     }
-    market_returns = _weekly_log_returns(fetcher.get(factors_cfg.market_proxy, "3y", "1wk"))
+    market_returns = _weekly_log_returns(fetcher.get_eur(factors_cfg.market_proxy, "3y", "1wk"))
     if market_returns is None:
         return {}
     return factor_betas(asset_returns, factor_returns, market_returns, values, cash_like)
@@ -1220,26 +1269,43 @@ def _run_factors(
 def _stress_candidates(
     ticker: str,
     fetcher: SeriesFetcher,
-    to_eur: Callable[[pd.Series, str, Interval], pd.Series],
     proxy: str | None,
     fallback: str | None,
 ) -> list[tuple[str, pd.Series | None]]:
     candidates: list[tuple[str, pd.Series | None]] = [
-        ("direct", _daily_in_eur(fetcher, ticker, "max", to_eur))
+        ("direct", fetcher.get_eur(ticker, "max", "1d"))
     ]
     for name in (proxy, fallback):
-        if not name:
-            continue
-        raw = fetcher.get(name, period="max", interval="1d")
-        eur = to_eur(raw, name, "1d") if raw is not None else None
-        candidates.append((f"proxy:{name}", eur))
+        if name:
+            candidates.append((f"proxy:{name}", fetcher.get_eur(name, "max", "1d")))
     return candidates
+
+
+def _beta_series(
+    fetcher: SeriesFetcher,
+    market_proxy: str,
+    tickers: Sequence[str],
+    proxies: Mapping[str, str | None],
+    fallbacks: Mapping[str, str | None],
+) -> tuple[pd.Series | None, dict[str, pd.Series | None], dict[str, pd.Series | None]]:
+    """``(market, proxy_series, fallback_series)`` for the stress betas: 5
+    years of weekly closes, all in euro. A euro fund regressed on a dollar
+    market would read the exchange rate as a lower beta."""
+    market = fetcher.get_eur(market_proxy, period="5y", interval="1wk")
+    proxy_series = {
+        t: fetcher.get_eur(proxies.get(t) or t, period="5y", interval="1wk") for t in tickers
+    }
+    fallback_series: dict[str, pd.Series | None] = {}
+    for t in tickers:
+        fallback_name = fallbacks.get(t)
+        if fallback_name:
+            fallback_series[t] = fetcher.get_eur(fallback_name, period="5y", interval="1wk")
+    return market, proxy_series, fallback_series
 
 
 def _run_stress(
     config: AppConfig,
     fetcher: SeriesFetcher,
-    to_eur: Callable[[pd.Series, str, Interval], pd.Series],
     tickers: Sequence[str],
     proxies: dict[str, str | None],
     fallbacks: dict[str, str | None],
@@ -1252,22 +1318,16 @@ def _run_stress(
 ) -> StressSection:
     stress_cfg = config.model.stress
     candidates = {
-        t: _stress_candidates(t, fetcher, to_eur, proxies.get(t), fallbacks.get(t))
+        t: _stress_candidates(t, fetcher, proxies.get(t), fallbacks.get(t))
         for t in tickers
         if t not in cash_like
     }
     replay = historical_replay(tickers, candidates, stress_cfg.historical, cash_like)
     uncovered = uncovered_weights(replay, values)
 
-    market_series = fetcher.get(stress_cfg.market_proxy, period="5y", interval="1wk")
-    proxy_series = {
-        t: fetcher.get(proxies.get(t) or t, period="5y", interval="1wk") for t in tickers
-    }
-    fallback_series: dict[str, pd.Series | None] = {}
-    for t in tickers:
-        fallback_name = fallbacks.get(t)
-        if fallback_name:
-            fallback_series[t] = fetcher.get(fallback_name, period="5y", interval="1wk")
+    market_series, proxy_series, fallback_series = _beta_series(
+        fetcher, stress_cfg.market_proxy, tickers, proxies, fallbacks
+    )
     beta_fallback = {
         t: config.instruments[isin].beta_fallback for t, isin in _by_ticker(config).items()
     }
@@ -1282,7 +1342,7 @@ def _run_stress(
         factor_sensitivities[scenario.name] = estimate_factor_sensitivities(
             tickers,
             market_series,
-            fetcher.get(scenario.factor.ticker, period="5y", interval="1wk"),
+            fetcher.get_eur(scenario.factor.ticker, period="5y", interval="1wk"),
             proxy_series,
             fallback_series,
             cash_like,
@@ -1330,7 +1390,6 @@ def _by_ticker(config: AppConfig) -> dict[str, str]:
 def _run_montecarlo(
     config: AppConfig,
     fetcher: SeriesFetcher,
-    to_eur: Callable[[pd.Series, str, Interval], pd.Series],
     tickers: Sequence[str],
     proxies: dict[str, str | None],
     fallbacks: dict[str, str | None],
@@ -1347,12 +1406,11 @@ def _run_montecarlo(
 
     def fetch_monthly(ticker: str, period: Period, interval: Interval) -> pd.Series | None:
         del interval
-        return fetcher.get(ticker, period=period, interval="1mo")
+        return fetcher.get_eur(ticker, period=period, interval="1mo")
 
     panel, _sources = build_extended_panel(
         list(tickers),
         fetch_monthly,
-        to_eur,
         proxies,
         fallbacks,
         interval="1mo",
@@ -1394,10 +1452,7 @@ def _run_montecarlo(
         seed=mc.seed,
         **common,
     )
-    candidates = [
-        to_eur(s, name, "1mo") if (s := fetcher.get(name, "max", "1mo")) is not None else None
-        for name in mc.market_history_proxies
-    ]
+    candidates = [fetcher.get_eur(name, "max", "1mo") for name in mc.market_history_proxies]
     market_rets = market_history(candidates, as_of=as_of)
     if market_rets is None:
         diagnostics.warn(

@@ -11,12 +11,15 @@ here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs wi
   investment focus in the fund facts, when a ``facts`` lookup is given;
 * ``asset_class``: from the same investment focus, so that bond and commodity
   funds stay out of the equity look-through;
+* ``focus``: the investment focus itself (``Bonds, USD, World``), from which
+  the currency of a bond or money-market fund is read;
 * ``bounds``: the current weight in the fund sleeve ± ``model.bounds_delta``;
 * ``proxy``: for a fund launched less than ``model.min_months_direct`` months
   ago, a long-history ETF on its index or market, when the fund facts allow
   one (see :mod:`portfolio_xray.instruments.proxies`);
 * everything else (currency exposure, look-through sources) stays unset and
-  falls back to the engine defaults.
+  falls back to the engine defaults: the currency exposure of a fund is then
+  deduced when the analysis runs (see ``pipeline._currency_map``).
 
 A line without a ticker is taken for a bond when OpenFIGI describes it with a
 coupon and a maturity (see :mod:`portfolio_xray.instruments.bonds`) or its name
@@ -177,6 +180,7 @@ def complete_config(
                 label=p.name,
                 cash_like=by_name or by_facts,
                 asset_class=None if known is None else asset_class_of(known.focus),
+                focus=known.focus if known is not None and known.focus else None,
                 proxy=None if choice is None else choice.proxy,
                 proxy_fallback=None if choice is None else choice.fallback,
             )

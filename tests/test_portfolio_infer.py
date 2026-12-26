@@ -119,6 +119,8 @@ def test_cash_like_from_the_fund_facts() -> None:
     )
     done = complete_config(config, plain, resolver(fake, diag, config), diag, facts=facts)
     assert [i for i, c in done.instruments.items() if c.cash_like] == [CASH]
+    # kept, so that the currency of the fund can be read from it
+    assert done.instruments[CASH].focus == "Money Market, EUR"
     assert "cash-like by fund facts" in next(
         d.message for d in diag if d.context.get("isin") == CASH and d.code == "instrument_inferred"
     )
