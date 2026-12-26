@@ -3,14 +3,17 @@
 Every price series is converted once, where it is fetched
 (``SeriesFetcher.get_eur``), from the currency it was served in
 (:func:`series_currency`): a USD series is divided by the EUR/USD rate (USD
-per EUR); other foreign currencies (CHF, GBP...) are left as they are with a
-one-off note. The rate comes from the ECB when that source is configured and
+per EUR); a series in another currency (CHF, GBP, pence...) is left as it is
+with a note naming the ticker, and so is one whose currency is not known, with
+a warning. The rate comes from the ECB when that source is configured and
 available, otherwise from the Yahoo ``EURUSD=X`` series.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from enum import Enum
+from typing import Final
 
 import pandas as pd
 
@@ -19,9 +22,17 @@ from portfolio_xray.instruments.exchanges import suffix_currency
 from portfolio_xray.prices.base import Interval, PriceProvider, PriceSeries
 from portfolio_xray.prices.ecb import EURUSD, EcbFxProvider
 
-__all__ = ["YAHOO_EURUSD", "eurusd", "quote_currency", "series_currency", "to_eur"]
+__all__ = ["FROM_TICKER", "YAHOO_EURUSD", "eurusd", "quote_currency", "series_currency", "to_eur"]
 
 YAHOO_EURUSD = "EURUSD=X"
+
+
+class _FromTicker(Enum):
+    TOKEN = 0
+
+
+#: ``to_eur(currency=...)`` default: read the currency from the ticker.
+FROM_TICKER: Final = _FromTicker.TOKEN
 
 
 def eurusd(
@@ -47,27 +58,32 @@ def eurusd(
     return None if fetched is None else fetched.series
 
 
-def quote_currency(ticker: str, overrides: Mapping[str, str] | None = None) -> str:
+def quote_currency(ticker: str, overrides: Mapping[str, str] | None = None) -> str | None:
     """Quote currency of a Yahoo ticker: the configured override first, then
-    the exchange-suffix table (no suffix → USD, unknown suffix → EUR)."""
+    the exchange-suffix table; ``None`` when neither tells (London, an
+    exchange not in the table)."""
     if overrides and ticker in overrides:
         return overrides[ticker]
     return suffix_currency(ticker)
 
 
-def series_currency(found: PriceSeries, overrides: Mapping[str, str] | None = None) -> str:
-    """Currency of the prices in ``found``.
+def series_currency(found: PriceSeries, overrides: Mapping[str, str] | None = None) -> str | None:
+    """Currency of the prices in ``found``; ``None`` when it is not known.
 
     A justETF series is in the currency the service reports (euro when it
     says nothing). A Yahoo series is in the currency of the listing actually
-    served: the alternative one when Yahoo fell back to it, the requested one
-    otherwise; a configured override for that listing wins over its suffix.
+    served (the alternative one when Yahoo fell back to it): a configured
+    override for that listing first, then the currency Yahoo declares for it
+    (``found.currency``), then its exchange suffix. Codes are kept as given:
+    ``GBp`` (pence) is not ``GBP``.
     """
     if found.source == "justetf":
         return found.currency or "EUR"
     used = found.resolved_symbol or found.symbol
     if overrides and used in overrides:
         return overrides[used]
+    if found.currency:
+        return found.currency
     return suffix_currency(used)
 
 
@@ -79,29 +95,43 @@ def to_eur(
     diagnostics: Diagnostics | None = None,
     enabled: bool = True,
     seen: set[str] | None = None,
-    currency: str | None = None,
+    currency: str | _FromTicker | None = FROM_TICKER,
 ) -> pd.Series | None:
     """Convert a USD-quoted series to EUR (``price / EURUSD``).
 
-    The currency is ``currency`` when given (see :func:`series_currency`),
-    else the quote currency of ``ticker``. EUR series and empty inputs are
-    returned unchanged, as is everything when ``enabled`` is false. A
-    currency other than USD is left as is with an ``fx_unsupported_currency``
-    note; a USD series without a rate is left as is with an ``fx_missing``
-    warning. Both are recorded once per ``seen`` set (the caller keeps one per
-    run); without ``seen`` every call records its note.
+    The currency is ``currency`` when given (see :func:`series_currency`;
+    ``None`` means it is not known), else the quote currency of ``ticker``.
+    EUR series and empty inputs are returned unchanged, as is everything when
+    ``enabled`` is false. A currency other than USD is left as is with an
+    ``fx_unsupported_currency`` note, an unknown one with an
+    ``fx_unknown_currency`` warning, both once per ticker; a USD series
+    without a rate is left as is with an ``fx_missing`` warning, once. Notes
+    are recorded once per ``seen`` set (the caller keeps one per run);
+    without ``seen`` every call records its note.
     """
     if series is None or len(series) == 0 or not enabled:
         return series
-    if currency is None:
+    if currency is FROM_TICKER:
         currency = quote_currency(ticker, currency_overrides)
     if currency == "EUR":
+        return series
+    if currency is None:
+        _note_once(
+            diagnostics,
+            seen,
+            f"unknown:{ticker}",
+            "warning",
+            "fx_unknown_currency",
+            f"currency of {ticker} not known: its prices are used as quoted, not converted"
+            " to EUR (set it in sources.ticker_currency_overrides)",
+            ticker=ticker,
+        )
         return series
     if currency != "USD":
         _note_once(
             diagnostics,
             seen,
-            currency,
+            f"unsupported:{ticker}",
             "info",
             "fx_unsupported_currency",
             f"{currency}->EUR conversion not handled: {ticker} stays in {currency}",

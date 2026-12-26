@@ -1,8 +1,10 @@
 """Currencies of a fund: the one it is quoted in, and the one it is exposed to.
 
-The quote currency is derived from the Yahoo exchange suffix (table in
-:mod:`portfolio_xray.instruments.exchanges`); single tickers can be
-overridden with ``sources.ticker_currency_overrides`` in the configuration.
+The quote currency of a ticker is derived from the Yahoo exchange suffix
+(table in :mod:`portfolio_xray.instruments.exchanges`), when the suffix tells;
+single tickers can be overridden with ``sources.ticker_currency_overrides`` in
+the configuration. Prices themselves are converted from the currency Yahoo
+declares for them (:func:`portfolio_xray.prices.fx.series_currency`).
 
 The exposure of a fund that is not an equity fund cannot be read from the
 countries of its holdings, and its quote currency says nothing about it (a
@@ -22,9 +24,16 @@ from portfolio_xray.instruments import exchanges
 __all__ = ["FundCurrency", "fund_currency", "quote_currency"]
 
 _CODES = "EUR|USD|GBP|CHF|JPY|CAD|AUD|SEK|NOK|DKK"
-#: "EUR Hedged", "EUR-Hedged", "EUR Hdg", "Hedged EUR", "hedged to EUR"
+#: Words between the currency and "Hedged" in a share-class name ("EUR Daily
+#: Hedged", "EUR Monthly Hedged").
+_FREQUENCY = r"(?:DAILY|WEEKLY|MONTHLY|QUARTERLY)"
+#: "EUR Hedged", "EUR-Hedged", "EUR Hdg", "EUR Daily Hedged", "EUR (Hedged)",
+#: "EUR-H"; "Hedged EUR", "hedged to EUR". Not "Unhedged", "Non-Hedged",
+#: "Not Hedged", "EUR High Yield" or "EUR-HY".
 _HEDGED = re.compile(
-    rf"\b(?P<before>{_CODES})[\s-]*(?:HEDGED|HDG)\b|\b(?:HEDGED|HDG)\s+(?:TO\s+)?(?P<after>{_CODES})\b",
+    rf"\b(?P<before>{_CODES})"
+    rf"(?:[\s-]*(?:{_FREQUENCY}\s+)?(?:HEDGED|HDG)\b|\s*\((?:HEDGED|HDG)\)|-H\b)"
+    rf"|(?<![A-Z])(?<!NON-)(?<!NON\s)(?<!NOT\s)(?:HEDGED|HDG)\s+(?:TO\s+)?(?P<after>{_CODES})\b",
     re.I,
 )
 _FOCUS_WITH_CURRENCY = ("bonds", "money market")
@@ -39,12 +48,13 @@ class FundCurrency:
     basis: Literal["hedged", "focus", "commodity"]
 
 
-def quote_currency(ticker: str, overrides: Mapping[str, str] | None = None) -> str:
-    """Currency in which ``ticker`` is quoted.
+def quote_currency(ticker: str, overrides: Mapping[str, str] | None = None) -> str | None:
+    """Currency in which ``ticker`` is quoted, as far as the ticker tells.
 
     An override for the exact ticker wins; otherwise the exchange suffix
-    decides (no suffix and ``.L`` → USD, ``.MI``/``.DE``/``.PA``/``.AS``/``.F``
-    → EUR, ``.SW`` → CHF, unknown suffix → EUR).
+    decides (no suffix → USD, ``.MI``/``.DE``/``.PA``/``.AS``/``.F`` → EUR,
+    ``.SW`` → CHF, ...). ``None`` for London (``.L`` lists in USD, GBP and
+    pence) and for a suffix not in the table.
     """
     if overrides and ticker in overrides:
         return overrides[ticker]

@@ -217,13 +217,23 @@ the stress replay, the betas, the Monte Carlo or the mark-to-market see it:
 - a justETF series is already in euro and is left alone;
 - a Yahoo series is in the currency of the listing actually served: when the
   requested listing has no data and Yahoo serves another one
-  (`ticker_alternatives`), that one's currency counts. A
-  `sources.ticker_currency_overrides` entry for the served listing wins over
-  its exchange suffix;
+  (`ticker_alternatives`), that one's currency counts. That currency is, in
+  this order: a `sources.ticker_currency_overrides` entry for the served
+  listing; the currency Yahoo declares for it (its history metadata, asked
+  once per listing); the currency of its exchange, for exchanges that trade in
+  one (`.DE`, `.MI`, `.PA` → EUR, `.SW` → CHF, `.ST` → SEK, no suffix → USD...).
+  London (`.L`) is not one: it lists in dollars, pounds and pence. Codes are
+  kept as given, so `GBp` (pence) is not `GBP`;
 - a dollar series is divided by the EUR/USD rate of the same interval (ECB when
   `sources.fx_from_ecb`, else Yahoo `EURUSD=X`);
-- other currencies (CHF, GBP...) are **not converted**: the series stays in its
-  currency and the report says so once.
+- other currencies (CHF, GBP, GBp...) are **not converted**: the series stays in
+  its currency and the currency section of the report names each such ticker;
+- a series whose currency is not known (an exchange not in the table, a London
+  listing Yahoo says nothing about) is not converted either, with a warning:
+  set its currency in `sources.ticker_currency_overrides`.
+
+The disk cache keeps the currency with each series. A Yahoo entry written by an
+earlier version, whose currency was guessed from the suffix, is fetched again.
 
 `model.proxies_in_eur: false` turns the whole conversion off: every series is
 then used as quoted, as the legacy script did for the funds' own series.
@@ -249,14 +259,20 @@ too. None of the defaults is one.
 is quoted in. For each fund, in this order:
 
 1. the `currency_exposure` you configure, always;
-2. a currency hedge in its name ("EUR Hedged" and the like), for any fund,
-   equity included;
+2. a currency hedge in its name, for any fund, equity included: "EUR Hedged",
+   "EUR-Hedged", "EUR Hdg", "EUR Daily (or Monthly) Hedged", "EUR (Hedged)",
+   "EUR-H", "Hedged (to) EUR". "Unhedged", "Non-Hedged", "Not Hedged" and
+   names such as "EUR High Yield" are not hedges. Both names are read: the one
+   in the portfolio file and the official one in the fund facts, kept as `name`
+   in the inferred instrument (brokers abbreviate it: "WT PHYS GOLD EUR" is
+   "WisdomTree Physical Gold - EUR Daily Hedged");
 3. for a bond or money-market fund, the currency of its investment focus in the
    fund facts (`Bonds, USD, World` → USD), kept as `focus` in the inferred
    instrument;
 4. for a commodity fund, the dollar the commodities are priced in;
 5. for an equity fund, the countries of its holdings;
-6. otherwise the quote currency, with a warning.
+6. otherwise the quote currency, with a warning; when the ticker does not tell
+   it (a London listing), `OTHER`, with a warning.
 
 Cases 2 to 4 and 6 are stated in the currency section of the report. A bond
 fund whose focus names no currency (`Bonds, World`) falls to the quote

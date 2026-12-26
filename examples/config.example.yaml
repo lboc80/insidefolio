@@ -336,7 +336,7 @@ model:
 sources:
   etf_price_sources: [justetf, yahoo] # in order of preference; Yahoo also serves the proxies
   fx_from_ecb: true                   # EUR/USD from the ECB, Yahoo EURUSD=X as fallback
-  ticker_currency_overrides: {}       # e.g. {IWVL.L: USD} when the exchange suffix rule is wrong
+  ticker_currency_overrides: {}       # e.g. {IWVL.L: USD} when Yahoo does not say and the exchange does not tell
   openfigi:
     enabled: true
     api_key_env: OPENFIGI_API_KEY

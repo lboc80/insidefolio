@@ -934,8 +934,10 @@ def _currency_map(
     fund describes itself in (:func:`~portfolio_xray.instruments.currency.
     fund_currency`: a hedge in its name, the currency of a bond or
     money-market focus, the dollar of commodities); the countries of the
-    fund's holdings; else the quote currency, assumed with a warning.
-    ``names`` are the funds' names in the portfolio file, by ISIN.
+    fund's holdings; else the quote currency, assumed with a warning (OTHER
+    when the ticker does not tell it, e.g. a London listing).
+    ``names`` are the funds' names in the portfolio file, by ISIN; the
+    official name in the fund facts (``instrument.name``) is read as well.
     """
     frames = {f.ticker: f.holdings.frame for f in funds}
     out: dict[str, dict[str, float]] = {}
@@ -947,7 +949,7 @@ def _currency_map(
             continue
         own = (names or {}).get(isin)
         described = fund_currency(
-            tuple(n for n in (own, instrument.label) if n),
+            tuple(n for n in (own, instrument.name, instrument.label) if n),
             instrument.focus,
             instrument.asset_class,
             instrument.cash_like,
@@ -966,6 +968,15 @@ def _currency_map(
             )
         else:
             currency = quote_currency(t, config.sources.ticker_currency_overrides)
+            if currency is None:
+                out[t] = {"OTHER": 1.0}
+                diagnostics.warn(
+                    "currency_unknown_quote",
+                    f"{t}: no currency exposure, no holdings and a quote currency the ticker"
+                    " does not tell; counted as 100% OTHER",
+                    ticker=t,
+                )
+                continue
             out[t] = {currency: 1.0}
             diagnostics.warn(
                 "currency_assumed_quote",

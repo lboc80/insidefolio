@@ -13,6 +13,8 @@ here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs wi
   funds stay out of the equity look-through;
 * ``focus``: the investment focus itself (``Bonds, USD, World``), from which
   the currency of a bond or money-market fund is read;
+* ``name``: the official fund name in the fund facts, from which a currency
+  hedge is read when the broker abbreviates it;
 * ``bounds``: the current weight in the fund sleeve ± ``model.bounds_delta``;
 * ``proxy``: for a fund launched less than ``model.min_months_direct`` months
   ago, a long-history ETF on its index or market, when the fund facts allow
@@ -181,6 +183,7 @@ def complete_config(
                 cash_like=by_name or by_facts,
                 asset_class=None if known is None else asset_class_of(known.focus),
                 focus=known.focus if known is not None and known.focus else None,
+                name=known.name if known is not None and known.name else None,
                 proxy=None if choice is None else choice.proxy,
                 proxy_fallback=None if choice is None else choice.fallback,
             )

@@ -5,7 +5,10 @@ The in-memory layer is a memo with one entry per
 returns a copy so callers cannot alter the cached data. The disk layer:
 successful series are written as ``date,value``
 CSV files with a JSON sidecar carrying the provenance and the storage time,
-and entries older than the TTL are ignored. The clock is injected so tests
+and entries older than the TTL are ignored. A Yahoo entry written before the
+sidecar recorded the currency Yahoo declares (no ``format``, see
+:data:`FORMAT`) is ignored too: its currency was guessed from the exchange
+suffix (``.L`` as USD), so the series is fetched again. The clock is injected so tests
 can age entries without waiting.
 """
 
@@ -23,13 +26,15 @@ import pandas as pd
 
 from portfolio_xray.prices.base import Interval, Period, PriceSeries
 
-__all__ = ["CacheKey", "SeriesCache", "fetch_through"]
+__all__ = ["FORMAT", "CacheKey", "SeriesCache", "fetch_through"]
 
 CacheKey = tuple[str, Period, Interval]
 """``(symbol, period, interval)`` — the legacy ``_CACHE_SERIE`` key."""
 
 _UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]")
 _TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
+#: Sidecar format. 2: the currency of a Yahoo series is the one Yahoo declares.
+FORMAT = 2
 
 
 def _safe_name(key: CacheKey) -> str:
@@ -142,6 +147,7 @@ class SeriesCache:
             "source": value.source,
             "resolved_symbol": value.resolved_symbol,
             "currency": value.currency,
+            "format": FORMAT,
             "stored_at": self.now().strftime(_TIMESTAMP_FORMAT),
         }
         meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -157,6 +163,8 @@ class SeriesCache:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
             stored_at = datetime.strptime(str(meta["stored_at"]), _TIMESTAMP_FORMAT)
             if self.now() - stored_at > self.ttl:
+                return None
+            if meta.get("source") == "yahoo" and meta.get("format") != FORMAT:
                 return None
             frame = pd.read_csv(csv_path)
             index = pd.DatetimeIndex(pd.to_datetime(frame["date"]))
