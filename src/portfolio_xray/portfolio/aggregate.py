@@ -153,7 +153,9 @@ def mark_to_market(
 ) -> dict[str, float]:
     """Current value of each fund position from the latest market price.
 
-    The broker price is the reference: a missing or non-positive market price,
+    The broker price is the reference (``value / quantity`` for a line in
+    another currency than the euro, whose price the file gives in that
+    currency): a missing or non-positive market price,
     or one further than :data:`MARKET_PRICE_TOLERANCE` from it (another
     listing, another scale), falls back to the broker price. Values are
     rounded to cents.
@@ -162,7 +164,10 @@ def mark_to_market(
     price_sources = price_sources or {}
     out: dict[str, float] = {}
     for p in portfolio.funds:
-        broker_price = p.price or (p.value / p.quantity if p.quantity else 0.0)
+        implied = p.value / p.quantity if p.quantity else 0.0
+        # the file's price is in the line's currency, its value in euro: a line
+        # quoted in another currency is compared through its value
+        broker_price = (p.price or implied) if p.currency == "EUR" else implied
         market = last_prices.get(p.isin)
         source = price_sources.get(p.isin, "market")
         if market is None or market <= 0:

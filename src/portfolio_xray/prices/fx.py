@@ -3,10 +3,13 @@
 Every price series is converted once, where it is fetched
 (``SeriesFetcher.get_eur``), from the currency it was served in
 (:func:`series_currency`): a USD series is divided by the EUR/USD rate (USD
-per EUR); a series in another currency (CHF, GBP, pence...) is left as it is
-with a note naming the ticker, and so is one whose currency is not known, with
-a warning. The rate comes from the ECB when that source is configured and
-available, otherwise from the Yahoo ``EURUSD=X`` series.
+per EUR), which comes from the ECB when that source is configured and
+available, otherwise from the Yahoo ``EURUSD=X`` series. A series in another
+currency is divided day by day by Yahoo's ``EUR<currency>=X`` rate
+(:func:`cross_to_eur`), after a price in hundredths (pence, ``GBp``) has been
+divided by 100; the days before the first rate are dropped rather than
+converted at a rate that did not exist. A series whose currency is not known,
+or whose rate is not available, is left as it is, with a warning.
 """
 
 from __future__ import annotations
@@ -22,9 +25,27 @@ from portfolio_xray.instruments.exchanges import suffix_currency
 from portfolio_xray.prices.base import Interval, PriceProvider, PriceSeries
 from portfolio_xray.prices.ecb import EURUSD, EcbFxProvider
 
-__all__ = ["FROM_TICKER", "YAHOO_EURUSD", "eurusd", "quote_currency", "series_currency", "to_eur"]
+__all__ = [
+    "FROM_TICKER",
+    "SUBUNITS",
+    "YAHOO_EURUSD",
+    "cross_to_eur",
+    "eurusd",
+    "quote_currency",
+    "series_currency",
+    "to_eur",
+    "yahoo_rate_symbol",
+]
 
 YAHOO_EURUSD = "EURUSD=X"
+
+#: Yahoo codes of a price in hundredths of a currency: code → (currency, divisor).
+SUBUNITS: dict[str, tuple[str, float]] = {"GBp": ("GBP", 100.0), "GBX": ("GBP", 100.0)}
+
+
+def yahoo_rate_symbol(currency: str) -> str:
+    """Yahoo's symbol of the euro rate in ``currency`` (units per euro)."""
+    return f"EUR{currency}=X"
 
 
 class _FromTicker(Enum):
@@ -162,6 +183,66 @@ def to_eur(
         name=getattr(series, "name", None),
     )
     return out.dropna()
+
+
+def cross_to_eur(
+    series: pd.Series,
+    ticker: str,
+    currency: str,
+    rate: pd.Series | None,
+    diagnostics: Diagnostics | None = None,
+    seen: set[str] | None = None,
+) -> pd.Series:
+    """Convert a series in ``currency`` (neither euro nor dollar) to euro.
+
+    A price in hundredths (:data:`SUBUNITS`) is first divided into its
+    currency; ``rate`` is Yahoo's ``EUR<currency>=X``, units per euro. Each
+    day is divided by the last rate known that day; days before the first rate
+    are dropped (``fx_history_truncated``, once per ticker). Without a rate
+    the series is returned as it is (``fx_rate_missing`` warning, once).
+    """
+    base, divisor = SUBUNITS.get(currency, (currency, 1.0))
+    prices = series / divisor if divisor != 1.0 else series
+    if base == "EUR":
+        return prices
+    if rate is None or len(rate) == 0:
+        _note_once(
+            diagnostics,
+            seen,
+            f"rate:{ticker}",
+            "warning",
+            "fx_rate_missing",
+            f"{ticker}: its prices are in {currency} and no {yahoo_rate_symbol(base)} rate is"
+            " available, so they are not converted to euro",
+            ticker=ticker,
+            currency=currency,
+        )
+        return series
+    idx = pd.to_datetime(series.index)
+    known = rate.copy()
+    known.index = pd.to_datetime(known.index)
+    known = known[~known.index.duplicated()].sort_index()
+    aligned = known.reindex(known.index.union(idx)).ffill().reindex(idx)
+    out = pd.Series(
+        prices.to_numpy() / aligned.to_numpy(),
+        index=series.index,
+        name=getattr(series, "name", None),
+    ).dropna()
+    if len(out) and len(out) < len(series.dropna()):
+        first = pd.Timestamp(out.index[0]).date().isoformat()
+        _note_once(
+            diagnostics,
+            seen,
+            f"truncated:{ticker}",
+            "info",
+            "fx_history_truncated",
+            f"{ticker}: its {currency} prices are converted to euro from {first}, the first"
+            f" {yahoo_rate_symbol(base)} rate; the history before is not used",
+            ticker=ticker,
+            currency=currency,
+            start=first,
+        )
+    return out
 
 
 def _note_once(

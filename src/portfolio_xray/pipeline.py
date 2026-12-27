@@ -87,7 +87,13 @@ from portfolio_xray.portfolio.schema import Portfolio, Position
 from portfolio_xray.portfolio.tax import position_gains, sale_tax, tax_rates
 from portfolio_xray.prices.base import Interval, Period, PriceSeries
 from portfolio_xray.prices.ecb import EcbFxProvider
-from portfolio_xray.prices.fx import eurusd, series_currency
+from portfolio_xray.prices.fx import (
+    SUBUNITS,
+    cross_to_eur,
+    eurusd,
+    series_currency,
+    yahoo_rate_symbol,
+)
 from portfolio_xray.prices.fx import to_eur as fx_to_eur
 from portfolio_xray.prices.http import http_get
 from portfolio_xray.prices.justetf import JustEtfProvider
@@ -1122,6 +1128,7 @@ def _build_sources(
             config.sources.ticker_currency_overrides,
             diagnostics,
             enabled=config.model.proxies_in_eur,
+            cross_rate=lambda currency, interval: _yahoo_rate(yahoo, currency, interval),
         ),
     )
 
@@ -1132,20 +1139,39 @@ def eur_converter(
     diagnostics: Diagnostics,
     *,
     enabled: bool = True,
+    cross_rate: Callable[[str, Interval], pd.Series | None] | None = None,
 ) -> ToEur:
     """The conversion :meth:`SeriesFetcher.get_eur` applies to every series.
 
     The currency is the one the series was served in
     (:func:`~portfolio_xray.prices.fx.series_currency`); ``eurusd_rate`` is
     asked for the EUR/USD rate once per interval, and only when a dollar
-    series needs it. Currencies other than USD are left as they are, with a
-    note (see :func:`~portfolio_xray.prices.fx.to_eur`).
+    series needs it. A series in another currency is converted with
+    ``cross_rate(currency, interval)``, the rate in units per euro, asked once
+    per currency and interval (see :func:`~portfolio_xray.prices.fx.cross_to_eur`);
+    without ``cross_rate`` it is left as it is, with a note (see
+    :func:`~portfolio_xray.prices.fx.to_eur`).
     """
     rates: dict[Interval, pd.Series | None] = {}
+    crosses: dict[tuple[str, Interval], pd.Series | None] = {}
     seen: set[str] = set()
 
     def to_eur(found: PriceSeries, interval: Interval) -> pd.Series:
         currency = series_currency(found, overrides)
+        if enabled and cross_rate is not None and currency not in (None, "EUR", "USD"):
+            assert currency is not None
+            base = SUBUNITS.get(currency, (currency, 1.0))[0]
+            key = (base, interval)
+            if base != "EUR" and key not in crosses:
+                crosses[key] = cross_rate(base, interval)
+            return cross_to_eur(
+                found.series.copy(),
+                found.resolved_symbol or found.symbol,
+                currency,
+                crosses.get(key),
+                diagnostics,
+                seen,
+            )
         fx = None
         if enabled and currency == "USD":
             if interval not in rates:
@@ -1165,6 +1191,12 @@ def eur_converter(
         return result
 
     return to_eur
+
+
+def _yahoo_rate(yahoo: YahooProvider, currency: str, interval: Interval) -> pd.Series | None:
+    """Yahoo's ``EUR<currency>=X`` (units of ``currency`` per euro), as served."""
+    found = yahoo.fetch(yahoo_rate_symbol(currency), "max", interval)
+    return None if found is None or len(found.series) == 0 else found.series
 
 
 def _money_market_yields(
@@ -1188,10 +1220,6 @@ def _money_market_yields(
             ticker=ticker,
         )
     return out
-
-
-#: Yahoo codes of a price in hundredths of a currency: (currency, divisor).
-_SUBUNITS: dict[str, tuple[str, float]] = {"GBp": ("GBP", 100.0), "GBX": ("GBP", 100.0)}
 
 
 @dataclass(frozen=True)
@@ -1224,11 +1252,11 @@ def _last_price_in_eur(
     currency = series_currency(found, overrides)
     if currency is None:
         return _Quote(None, None)
-    base, divisor = _SUBUNITS.get(currency, (currency, 1.0))
+    base, divisor = SUBUNITS.get(currency, (currency, 1.0))
     price = float(found.series.iloc[-1]) / divisor
     if base == "EUR":
         return _Quote(price, currency)
-    rates = fetcher.get(f"EUR{base}=X", "1mo", "1d")
+    rates = fetcher.get(yahoo_rate_symbol(base), "1mo", "1d")
     if rates is None or len(rates) == 0 or not float(rates.iloc[-1]) > 0:
         return _Quote(None, currency)
     return _Quote(price / float(rates.iloc[-1]), currency)

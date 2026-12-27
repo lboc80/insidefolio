@@ -260,6 +260,8 @@ diagnostics:
   currency_assumed_quote: "{ticker}: nessuna esposizione valutaria configurata e nessuna ricavabile dalle partecipazioni o dalla descrizione del fondo; conta come 100% {currency}, la valuta in cui è quotato. Se è sbagliato, imposta `currency_exposure:` sotto `instruments:`."
   currency_unknown_quote: "{ticker}: nessuna esposizione valutaria configurata, nessuna ricavabile dalle partecipazioni o dalla descrizione del fondo, e il ticker non dice in che valuta è quotato; conta come 100% altre valute. Imposta `currency_exposure:` sotto `instruments:`."
   fx_unsupported_currency: "{ticker}: i prezzi sono in {currency} e non vengono convertiti in euro (si convertono solo i dollari); i suoi rendimenti non tengono conto del cambio con l'euro."
+  fx_rate_missing: "{ticker}: i prezzi sono in {currency} e non c'è un cambio con l'euro per convertirli; i suoi rendimenti non tengono conto del cambio."
+  fx_history_truncated: "{ticker}: i prezzi in {currency} sono convertiti in euro dal {start}, il primo giorno con un cambio; lo storico precedente non è usato."
   fx_unknown_currency: "{ticker}: la valuta dei prezzi non è nota, quindi sono usati come quotati, senza conversione in euro. Indicala in `sources: ticker_currency_overrides:`."
   instrument_unresolved: "{isin} ({name}), EUR {value} ({share} del portafoglio): nessun ticker per i prezzi, quindi è esclusa; aggiungila sotto `instruments:` con un `ticker:`."
   bl_view_shift_negligible: "Viste quasi inerti (spostamento < 5%): {views}."

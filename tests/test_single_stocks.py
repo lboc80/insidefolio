@@ -12,10 +12,11 @@ import pytest
 from portfolio_xray.config import AppConfig
 from portfolio_xray.pipeline import PortfolioAnalysis, run_analysis
 from portfolio_xray.portfolio.schema import InstrumentType
+from portfolio_xray.prices.fx import SUBUNITS
 from portfolio_xray.testing.fakes import activate
 from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
 from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_xray.testing.stocks import STOCKS, add_stocks, stock_listings
+from portfolio_xray.testing.stocks import STOCKS, Stock, add_stocks, stock_listings
 
 _EXCHANGE_OF_SUFFIX = {".DE": "GY", ".MI": "IM"}
 WORLD = "IE00B4L5Y983"
@@ -81,8 +82,25 @@ def analyse(
         return run_analysis(config or AppConfig(), path, as_of=scenario.as_of)
 
 
-def mixed_portfolio(tmp_path: Path) -> Path:
-    stocks = [line(s.isin, s.name, 2000.0) for s in STOCKS.values()]
+def eur_last(scenario: ReferenceScenario, stock: Stock) -> float:
+    """The stock's last close in euro, from the fakes."""
+    close = float(scenario.yahoo.daily(stock.ticker).iloc[-1])
+    base, divisor = SUBUNITS.get(stock.currency, (stock.currency, 1.0))
+    if base == "EUR":
+        return close / divisor
+    rate = scenario.fx if base == "USD" else scenario.yahoo.daily(f"EUR{base}=X")
+    return close / divisor / float(rate.iloc[-1])
+
+
+def stock_line(scenario: ReferenceScenario, stock: Stock, value: float) -> dict[str, Any]:
+    """A line worth ``value`` euro at the market price, in the stock's currency."""
+    quantity = round(value / eur_last(scenario, stock), 4)
+    currency = SUBUNITS.get(stock.currency, (stock.currency, 1.0))[0]
+    return line(stock.isin, stock.name, value, quantity, price=stock.last, currency=currency)
+
+
+def mixed_portfolio(tmp_path: Path, scenario: ReferenceScenario) -> Path:
+    stocks = [stock_line(scenario, s, 2000.0) for s in STOCKS.values()]
     funds = [
         line(WORLD, "ISHARES CORE MSCI WORLD UCITS ETF", 30000.0),
         line(EM, "ISHARES CORE MSCI EM IMI UCITS ETF", 8000.0),
@@ -93,12 +111,30 @@ def mixed_portfolio(tmp_path: Path) -> Path:
 def test_shares_are_typed_and_never_asked_to_fund_sources(
     scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
 ) -> None:
-    result = analyse(scenario, mixed_portfolio(tmp_path))
+    result = analyse(scenario, mixed_portfolio(tmp_path, scenario))
     kinds = {p.isin: p.instrument_type for p in result.portfolio.positions}
-    stocks = [s for s in STOCKS.values() if s.isin in kinds]
-    assert stocks and all(kinds[s.isin] is InstrumentType.STOCK for s in stocks)
+    assert all(kinds[s.isin] is InstrumentType.STOCK for s in STOCKS.values())
     assert kinds[WORLD] is InstrumentType.FUND and kinds[EM] is InstrumentType.FUND
+    assert {s.ticker for s in STOCKS.values()} <= set(result.tickers)
     asked = " ".join(url + json.dumps(params) for url, params in scenario.http.calls)
     for stock in STOCKS.values():
         assert stock.isin not in asked  # neither justETF nor etfcompare
     assert WORLD in asked
+
+
+def test_shares_are_priced_on_their_home_exchange_and_converted_to_euro(
+    scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
+) -> None:
+    result = analyse(scenario, mixed_portfolio(tmp_path, scenario))
+    ticker = {p.isin: t for p, t in zip(result.portfolio.funds, result.tickers, strict=True)}
+    assert {s.isin: ticker[s.isin] for s in STOCKS.values()} == {
+        s.isin: s.ticker for s in STOCKS.values()
+    }
+    distrusted = {
+        d.context["isin"] for d in result.diagnostics if d.code == "market_price_distrusted"
+    }
+    assert not distrusted & {s.isin for s in STOCKS.values()}
+    for stock in STOCKS.values():
+        assert result.values[stock.ticker] == pytest.approx(2000.0, rel=1e-3)
+    assert not result.diagnostics.has("fx_rate_missing")
+    assert not result.diagnostics.has("fx_unsupported_currency")

@@ -17,9 +17,12 @@ tickers.
 
 With the ticker the resolver keeps what OpenFIGI says the instrument is
 (:attr:`IsinResolver.security_types`: a fund, or a single share of one of the
-kinds in :data:`~portfolio_xray.config.models.STOCK_SECURITY_TYPES`). A cache
-entry written before the type was kept (a bare ticker) is asked again; if
-OpenFIGI does not answer, the cached ticker is used.
+kinds in :data:`~portfolio_xray.config.models.STOCK_SECURITY_TYPES`) and, for
+a share, its other listings (:attr:`IsinResolver.alternatives`). A share is
+priced on the exchange of its own country when it is listed there, then on a
+US exchange, then in the order of the preferred exchanges; a fund only in that
+order. A cache entry written before the type was kept (a bare ticker) is
+asked again; if OpenFIGI does not answer, the cached ticker is used.
 
 The optional OpenFIGI API key is read from the environment variable named by
 ``sources.openfigi.api_key_env``; it is sent as a request header and never
@@ -40,6 +43,7 @@ from typing import Any
 import requests
 
 from portfolio_xray.config.models import (
+    STOCK_SECURITY_TYPES,
     AppConfig,
     OpenFigiConfig,
     SecurityType,
@@ -77,6 +81,8 @@ _SECURITY_TYPES: dict[str, SecurityType] = {
     "REIT": "reit",
     "Mutual Fund": "fund",
 }
+#: At most this many other listings are kept for a share.
+_MAX_ALTERNATIVES = 4
 #: Exchange codes in order of preference when an ISIN is listed on several.
 DEFAULT_PREFERRED_EXCHANGES: tuple[str, ...] = (
     "IM",
@@ -135,7 +141,7 @@ class IsinResolver:
         """ISIN → security type of the ISINs resolved from the cache or
         OpenFIGI (``None`` when OpenFIGI does not say it with certainty)."""
         self.alternatives: dict[str, list[str]] = {}
-        """ISIN → other Yahoo listings of the instrument, best first."""
+        """ISIN → other Yahoo listings of a share, best first."""
 
     # ---------------------------------------------------------------- public
     @property
@@ -318,9 +324,11 @@ class IsinResolver:
                     return None
 
         security_type = _security_type(data)
+        stock = security_type in STOCK_SECURITY_TYPES
+        rank = self._stock_rank(isin) if stock else self._rank
         seen: list[str] = []
-        best: tuple[int, str] | None = None
-        for entry in data:
+        candidates: list[tuple[int, int, str]] = []
+        for order, entry in enumerate(data):
             if not isinstance(entry, dict):
                 continue
             code = entry.get("exchCode")
@@ -328,13 +336,18 @@ class IsinResolver:
             if not isinstance(code, str) or not isinstance(symbol, str) or not symbol:
                 continue
             seen.append(code)
-            suffix = exchanges.exchange_suffix(code)
-            rank = self._rank.get(code.upper())
-            if suffix is None or rank is None:
+            position = rank.get(code.upper())
+            if position is None:
                 continue
-            if best is None or rank < best[0]:
-                best = (rank, symbol + suffix)
-        if best is None:
+            if stock:
+                name = entry.get("name")
+                ticker = exchanges.yahoo_symbol(symbol, code, name if isinstance(name, str) else "")
+            else:
+                suffix = exchanges.exchange_suffix(code)
+                ticker = None if suffix is None else symbol + suffix
+            if ticker is not None:
+                candidates.append((position, order, ticker))
+        if not candidates:
             self.diagnostics.warn(
                 "resolver_unresolved",
                 f"ISIN {isin} is listed on {', '.join(seen) or 'no'} exchange(s), "
@@ -343,8 +356,23 @@ class IsinResolver:
                 exchange_codes=seen,
             )
             return None
+        ordered = [ticker for _, _, ticker in sorted(candidates)]
+        best = ordered[0]
         self.security_types[isin] = security_type
-        return best[1]
+        if stock:
+            others = list(dict.fromkeys(t for t in ordered if t != best))
+            if others:
+                self.alternatives[isin] = others[:_MAX_ALTERNATIVES]
+        return best
+
+    def _stock_rank(self, isin: str) -> dict[str, int]:
+        """Exchange preference for a share: its home exchanges, then the US
+        ones, then the preferred exchanges."""
+        rank: dict[str, int] = {}
+        home = exchanges.HOME_EXCHANGES.get(isin[:2], ())
+        for code in (*home, *exchanges.US_EXCHANGES, *self._rank):
+            rank.setdefault(code.upper(), len(rank))
+        return rank
 
     def _error(self, message: str, isins: Sequence[str], **context: Any) -> None:
         self.diagnostics.warn("resolver_error", message, isins=list(isins), **context)

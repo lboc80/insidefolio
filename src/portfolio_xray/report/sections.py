@@ -655,6 +655,8 @@ _CURRENCY_NOTES = (
     "currency_assumed_quote",
     "currency_unknown_quote",
     "fx_unsupported_currency",
+    "fx_rate_missing",
+    "fx_history_truncated",
     "fx_unknown_currency",
 )
 

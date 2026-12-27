@@ -12,7 +12,8 @@ import pytest
 
 from portfolio_xray.config.models import AppConfig, InstrumentConfig, OpenFigiConfig
 from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.instruments.resolver import IsinResolver
+from portfolio_xray.instruments import exchanges
+from portfolio_xray.instruments.resolver import DEFAULT_PREFERRED_EXCHANGES, IsinResolver
 from portfolio_xray.portfolio.aggregate import classify
 from portfolio_xray.portfolio.infer import complete_config
 from portfolio_xray.portfolio.schema import InstrumentType, Portfolio, Position
@@ -42,7 +43,70 @@ def make(listings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, **kwargs: An
     return IsinResolver(OpenFigiConfig(), **kwargs)
 
 
+# --------------------------------------------------------------- symbols
+@pytest.mark.parametrize(
+    ("symbol", "code", "name", "expected"),
+    [
+        ("BRK/B", "US", "BERKSHIRE HATHAWAY INC-CL B", "BRK-B"),
+        ("BP/", "LN", "BP PLC", "BP.L"),
+        ("BT/A", "LN", "BT GROUP PLC", "BT-A.L"),
+        ("ERICB", "SS", "ERICSSON LM-B SHS", "ERIC-B.ST"),
+        ("NOVOB", "DC", "NOVO NORDISK A/S-B", "NOVO-B.CO"),
+        ("SEBA", "SS", "SKANDINAVISKA ENSKILDA BAN-A", "SEB-A.ST"),
+        # no class in the name: the last letter is part of the symbol
+        ("SAND", "SS", "SANDVIK AB", "SAND.ST"),
+        ("DANSKE", "DC", "DANSKE BANK A/S", "DANSKE.CO"),
+        ("SAN", "SM", "BANCO SANTANDER SA", "SAN.MC"),
+        ("7203", "JT", "TOYOTA MOTOR CORP", "7203.T"),
+        ("RY", "CT", "ROYAL BANK OF CANADA", "RY.TO"),
+        ("KBC", "BB", "KBC GROUP NV", "KBC.BR"),
+        ("EDP", "PL", "EDP SA", "EDP.LS"),
+        ("VOE", "AV", "VOESTALPINE AG", "VOE.VI"),
+        ("NOKIA", "FH", "NOKIA OYJ", "NOKIA.HE"),
+        ("EQNR", "NO", "EQUINOR ASA", "EQNR.OL"),
+        ("X", "ZZ", "UNKNOWN EXCHANGE", None),
+    ],
+)
+def test_openfigi_symbols_become_yahoo_tickers(
+    symbol: str, code: str, name: str, expected: str | None
+) -> None:
+    assert exchanges.yahoo_symbol(symbol, code, name) == expected
+
+
+def test_new_exchanges_do_not_change_the_order_for_funds() -> None:
+    added = {"SM", "BB", "PL", "AV", "FH", "SS", "DC", "NO", "CT", "JT", "UA"}
+    assert not added & set(DEFAULT_PREFERRED_EXCHANGES)
+    assert added <= set(exchanges.EXCHANGE_CODE_TO_SUFFIX)
+
+
 # -------------------------------------------------------------- resolver
+def test_a_share_is_typed_and_priced_on_its_home_exchange(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolver = make(stock_listings(), monkeypatch)
+    tickers = resolver.resolve_many(s.isin for s in STOCKS.values())
+    assert tickers == {s.isin: s.ticker for s in STOCKS.values()}
+    assert set(resolver.security_types.values()) == {"common_stock"}
+    # Apple listed in Milan too: AAPL, with the other listings to fall back on
+    assert resolver.alternatives[APPLE][0] == "1AAPL.MI"
+    assert "AAPL" not in resolver.alternatives[APPLE]
+
+
+def test_a_foreign_share_skips_the_over_the_counter_quote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # not listed at home: a real US exchange beats Xetra, the OTC quote never wins
+    otc = {"XS0000000001": [_listing("US", "OTCQF", "FOREIGN CO", "Common Stock")]}
+    otc["XS0000000001"].append(_listing("GY", "FCO", "FOREIGN CO", "Common Stock"))
+    dual = {"XS0000000019": [_listing("GY", "DUAL", "DUAL CO", "Common Stock")]}
+    dual["XS0000000019"].append(_listing("UN", "DUAL", "DUAL CO", "Common Stock"))
+    resolver = make({**otc, **dual}, monkeypatch)
+    assert resolver.resolve_many(["XS0000000001", "XS0000000019"]) == {
+        "XS0000000001": "FCO.DE",
+        "XS0000000019": "DUAL",
+    }
+
+
 @pytest.mark.parametrize(
     ("kind", "expected"),
     [
@@ -70,6 +134,7 @@ def test_a_fund_keeps_the_usual_order_and_no_alternatives(
     resolver = make({FUND: listings}, monkeypatch)
     assert resolver.resolve(FUND) == "SWDA.MI"
     assert resolver.security_types[FUND] == "fund"
+    assert FUND not in resolver.alternatives
 
 
 def test_listings_that_disagree_are_not_a_share(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -88,11 +153,13 @@ def test_the_type_is_cached_with_the_ticker(
     cache = tmp_path / "tickers.json"
     make(stock_listings(["apple"]), monkeypatch, cache_file=cache).resolve(APPLE)
     entry = json.loads(cache.read_text(encoding="utf-8"))[APPLE]
-    assert entry == {"ticker": "1AAPL.MI", "type": "common_stock"}
+    assert entry["ticker"] == "AAPL" and entry["type"] == "common_stock"
+    assert "1AAPL.MI" in entry["alternatives"]
 
     again = make({}, monkeypatch, cache_file=cache)
-    assert again.resolve(APPLE) == "1AAPL.MI"
+    assert again.resolve(APPLE) == "AAPL"
     assert again.security_types[APPLE] == "common_stock"
+    assert again.alternatives[APPLE] == entry["alternatives"]
 
 
 def test_an_old_cache_entry_is_asked_again_for_its_type(
@@ -107,7 +174,7 @@ def test_an_old_cache_entry_is_asked_again_for_its_type(
     fund = [_listing("IM", "SWDA", "WORLD ETF", "Mutual Fund")]
     resolver = make({**stock_listings(["apple"]), FUND: fund}, monkeypatch, cache_file=cache)
     assert resolver.resolve_many([APPLE, FUND, bond]) == {
-        APPLE: "1AAPL.MI",
+        APPLE: "AAPL",
         FUND: "SWDA.MI",
         bond: None,
     }
@@ -163,7 +230,7 @@ def test_unreadable_cache_entries_are_dropped_one_by_one(
     resolver = make(stock_listings(["apple"]), monkeypatch, cache_file=cache)
     assert resolver.resolve_many([FUND, APPLE, "US0000000001"]) == {
         FUND: "SWDA.MI",
-        APPLE: "1AAPL.MI",
+        APPLE: "AAPL",
         "US0000000001": None,
     }
     assert resolver.security_types[APPLE] == "common_stock"
@@ -208,8 +275,10 @@ def test_shares_are_inferred_without_fund_facts_and_classified_as_stocks(
         AppConfig(), portfolio, _resolver(listings, monkeypatch), diag, facts=facts
     )
     apple = config.instruments[APPLE]
-    assert apple.security_type == "common_stock"
+    assert apple.ticker == "AAPL" and apple.security_type == "common_stock"
+    assert apple.ticker_alternatives[0] == "1AAPL.MI"
     assert apple.is_stock and not apple.cash_like and apple.proxy is None
+    assert config.instruments[STOCKS["bp"].isin].ticker == "BP.L"
     assert config.instruments[FUND].security_type == "fund"
     assert asked == [FUND]  # etfcompare is asked about the fund only
     notes = [d.message for d in diag if d.code == "instrument_inferred"]
@@ -255,5 +324,5 @@ def test_a_configured_type_wins_over_openfigi(monkeypatch: pytest.MonkeyPatch) -
         configured, portfolio, _resolver(stock_listings(["apple"]), monkeypatch), Diagnostics()
     )
     apple = config.instruments[APPLE]
-    assert apple.ticker is not None and apple.security_type == "fund"
+    assert apple.ticker == "AAPL" and apple.security_type == "fund"
     assert classify(portfolio, config).positions[0].instrument_type is InstrumentType.FUND

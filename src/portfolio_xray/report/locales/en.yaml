@@ -192,6 +192,8 @@ diagnostics:
   currency_assumed_quote: "{ticker}: no currency exposure configured and none can be read from its holdings or its description; it counts as 100% {currency}, the currency it is quoted in. Set `currency_exposure:` under `instruments:` if that is wrong."
   currency_unknown_quote: "{ticker}: no currency exposure configured, none can be read from its holdings or its description, and its ticker does not tell the currency it is quoted in; it counts as 100% other currencies. Set `currency_exposure:` under `instruments:`."
   fx_unsupported_currency: "{ticker}: its prices are in {currency} and are not converted to euro (only US dollars are); its returns leave out the exchange rate against the euro."
+  fx_rate_missing: "{ticker}: its prices are in {currency} and no euro exchange rate is available for them, so they are not converted to euro; its returns leave out the exchange rate."
+  fx_history_truncated: "{ticker}: its prices in {currency} are converted to euro from {start}, the first day with an exchange rate; the history before is not used."
   fx_unknown_currency: "{ticker}: the currency of its prices is not known, so they are used as quoted, not converted to euro. Set it under `sources: ticker_currency_overrides:`."
   instrument_unresolved: "{isin} ({name}), EUR {value} ({share} of the portfolio): no price ticker found, so it is left out; add it under `instruments:` with a `ticker:`."
   bl_view_shift_negligible: "Views nearly inert (shift < 5%): {views}."
