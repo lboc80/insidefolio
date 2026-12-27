@@ -268,3 +268,27 @@ def test_default_diagnostics_and_yfinance_error(market: SyntheticMarket) -> None
         yahoo.download("SPY")
         err = yfinance_error("SPY")
         assert err.startswith("SPY: possibly delisted") and len(err) <= 80
+
+
+def test_a_stock_never_tries_the_same_symbol_on_xetra(market: SyntheticMarket) -> None:
+    """Same letters on another exchange can be another company: a stock only
+    tries the listings of its own ISIN (from OpenFIGI or the configuration)."""
+    yahoo = FakeYahoo(market, unavailable={"SXR8.MI", "NOPE.L"})
+    provider = YahooProvider(
+        Diagnostics(),
+        sleep=lambda _: None,
+        alternatives={"SXR8.MI": ["NOPE.L"]},
+        stocks={"SXR8.MI"},
+    )
+    with activate(yahoo, None):
+        assert provider.fetch("SXR8.MI") is None  # SXR8.DE has prices, but is not asked
+    assert yahoo.calls == [("SXR8.MI", "max", "1d"), ("NOPE.L", "max", "1d")]
+    assert provider.diagnostics[0].context == {"symbol": "SXR8.MI", "alternatives": ["NOPE.L"]}
+
+
+def test_a_stock_without_listings_has_no_alternative(market: SyntheticMarket) -> None:
+    yahoo = FakeYahoo(market, unavailable={"SXR8.MI"})
+    provider = YahooProvider(Diagnostics(), sleep=lambda _: None, stocks={"SXR8.MI"})
+    with activate(yahoo, None):
+        assert provider.fetch("SXR8.MI") is None
+    assert yahoo.calls == [("SXR8.MI", "max", "1d")]

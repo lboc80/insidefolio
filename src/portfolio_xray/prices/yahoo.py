@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from typing import cast
 
 import pandas as pd
@@ -94,6 +94,9 @@ class YahooProvider:
     alternatives:
         Configured alternative Yahoo symbols per ticker; the exchange rule
         table adds the same symbol on the fallback exchange.
+    stocks:
+        Tickers of single stocks: they try only their configured alternatives
+        (the listings of the same ISIN), never the same symbol elsewhere.
     """
 
     name = "yahoo"
@@ -104,6 +107,7 @@ class YahooProvider:
         attempts: int = 3,
         sleep: Callable[[float], None] | None = None,
         alternatives: Mapping[str, list[str]] | None = None,
+        stocks: Collection[str] = (),
     ) -> None:
         self.diagnostics: Diagnostics = Diagnostics() if diagnostics is None else diagnostics
         self.attempts = attempts
@@ -111,6 +115,7 @@ class YahooProvider:
         self.alternatives: dict[str, list[str]] = {
             k: list(v) for k, v in (alternatives or {}).items()
         }
+        self.stocks = frozenset(stocks)
         #: Requested ticker -> Yahoo symbol actually served; filled when an
         #: alternative listing is used.
         self.symbol_used: dict[str, str] = {}
@@ -177,7 +182,9 @@ class YahooProvider:
         used = self.symbol_used.get(symbol, symbol)
         series = self.download(used, period, interval)
         if series is None and used == symbol:
-            candidates = alternatives(symbol, self.alternatives.get(symbol))
+            candidates = alternatives(
+                symbol, self.alternatives.get(symbol), same_symbol=symbol not in self.stocks
+            )
             for alt in candidates:
                 series = self.download(alt, period, interval, warn=False)
                 if series is not None:

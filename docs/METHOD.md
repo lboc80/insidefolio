@@ -210,8 +210,10 @@ A stock's listing is the one on the home exchange of its ISIN (Milan for an
 Italian stock, Madrid for a Spanish one, New York or Nasdaq for a US one), else
 one on a US exchange, else the first in the usual order of exchanges; the US
 composite quote is not used for a foreign stock, as it is an over-the-counter
-line. The other listings are kept as alternatives, tried in turn when the first
-has no prices.
+line. The other listings of the same ISIN are kept as alternatives, tried in
+turn when the first has no prices. A stock tries only these and those you
+configure. A fund in Milan also tries the same symbol on Xetra, but for a stock
+the same letters on another exchange may be another company.
 
 A fund's daily prices lose any jump beyond a threshold that reverts within five
 days, as that is bad data in a fund. A stock's prices keep theirs, because a

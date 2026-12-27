@@ -1201,13 +1201,14 @@ def _build_sources(
         for t in tickers
         if config.instruments[isin_by_ticker[t]].ticker_alternatives
     }
-    yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives)
-    # justETF lists funds: a single stock is priced on Yahoo only
+    # justETF lists funds: a single stock is priced on Yahoo only, and only on
+    # the listings of its own ISIN
     stocks = {
         t
         for t, isin in isin_by_ticker.items()
         if isin in config.instruments and config.instruments[isin].is_stock
     }
+    yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives, stocks=stocks)
     funds = set(isin_by_ticker) - stocks
     justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if funds else None
     ecb = None

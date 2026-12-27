@@ -149,10 +149,16 @@ def yahoo_symbol(symbol: str, exchange_code: str, name: str = "") -> str | None:
     return base + suffix
 
 
-def alternatives(ticker: str, configured: list[str] | None = None) -> list[str]:
+def alternatives(
+    ticker: str, configured: list[str] | None = None, *, same_symbol: bool = True
+) -> list[str]:
     """Alternative Yahoo symbols to try when ``ticker`` has no data: the
-    configured ones first, then the same symbol on the fallback exchange."""
+    configured ones first, then, with ``same_symbol``, the same symbol on the
+    fallback exchange (right for an ETF, whose letters are its own on every
+    exchange; not for a stock, whose letters elsewhere may be another company)."""
     alt = list(configured or [])
+    if not same_symbol:
+        return alt
     for src, dst in _SAME_SYMBOL_FALLBACK.items():
         if ticker.endswith(src):
             candidate = ticker[: -len(src)] + dst
