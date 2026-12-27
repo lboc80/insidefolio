@@ -36,6 +36,15 @@ _HEDGED = re.compile(
     rf"|(?<![A-Z])(?<!NON-)(?<!NON\s)(?<!NOT\s)(?:HEDGED|HDG)\s+(?:TO\s+)?(?P<after>{_CODES})\b",
     re.I,
 )
+#: "Hedged to EUR" names the currency hedged into, whatever comes before it:
+#: "USD Hedged to EUR" is a euro class. Tried before :data:`_HEDGED`.
+_HEDGED_TO = re.compile(
+    rf"(?<![A-Z])(?<!NON-)(?<!NON\s)(?<!NOT\s)(?:HEDGED|HDG)\s+TO\s+(?P<code>{_CODES})\b",
+    re.I,
+)
+#: UBS share classes: a lowercase "h" glued to the code ("hEUR", "(hUSD)").
+#: Case-sensitive, so that "HEUR" or "heuristic" are not read as one.
+_UBS_HEDGED = re.compile(rf"(?<![A-Za-z0-9])h(?P<code>{_CODES})\b")
 _FOCUS_WITH_CURRENCY = ("bonds", "money market")
 _CURRENCY_CODE = re.compile(r"^[A-Z]{3}$")
 
@@ -69,17 +78,18 @@ def fund_currency(
 ) -> FundCurrency | None:
     """The currency exposure of a fund, from its own description.
 
-    In this order: a currency hedge in any of ``names`` ("EUR Hedged" and
-    the like), for any fund; for a bond or money-market fund, the currency of
-    its investment ``focus`` (``Bonds, USD, World`` → USD); for a commodity
-    fund, the dollar its commodities are priced in. ``None`` when none of
+    In this order: a currency hedge in any of ``names`` ("EUR Hedged",
+    "Hedged to EUR", the UBS "hEUR" and the like), for any fund; for a bond
+    or money-market fund, the currency of its investment ``focus``
+    (``Bonds, USD, World`` → USD); for a commodity fund, the dollar its
+    commodities are priced in. ``None`` when none of
     these says, e.g. an equity fund, or a bond fund whose focus names no
     currency (``Bonds, World``).
     """
     for name in names:
-        match = _HEDGED.search(name)
-        if match is not None:
-            return FundCurrency((match["before"] or match["after"]).upper(), "hedged")
+        hedged = _hedge_currency(name)
+        if hedged is not None:
+            return FundCurrency(hedged, "hedged")
     parts = [p.strip() for p in (focus or "").split(",")]
     kind = parts[0].lower()
     if asset_class == "bond" or cash_like or kind in _FOCUS_WITH_CURRENCY:
@@ -89,4 +99,16 @@ def fund_currency(
         return None
     if asset_class == "commodity":
         return FundCurrency("USD", "commodity")
+    return None
+
+
+def _hedge_currency(name: str) -> str | None:
+    """The currency ``name`` says the fund is hedged to, ``None`` if none."""
+    for pattern in (_HEDGED_TO, _UBS_HEDGED):
+        match = pattern.search(name)
+        if match is not None:
+            return match["code"].upper()
+    match = _HEDGED.search(name)
+    if match is not None:
+        return (match["before"] or match["after"]).upper()
     return None

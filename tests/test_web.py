@@ -421,3 +421,144 @@ def test_an_uploaded_configuration_keeps_the_server_paths(web: ModuleType) -> No
     assert safe.sources.price_cache_dir == server.sources.price_cache_dir
     assert safe.sources.openfigi.api_key_env == server.sources.openfigi.api_key_env
     assert safe.sources.openfigi.cache_file == server.sources.openfigi.cache_file
+
+
+# ------------------------------------------------- a failed start frees its place
+def _disk_full(*args: object, **kwargs: object) -> None:
+    raise OSError(28, "No space left on device")
+
+
+def test_an_upload_that_cannot_be_saved_frees_its_place(
+    web: ModuleType, examples_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "write_bytes", _disk_full)
+    with TestClient(web.app) as client, pytest.raises(OSError, match="No space left"):
+        client.post(
+            "/analyze",
+            files={
+                "portfolio_file": ("p.csv", (examples_dir / "example_portfolio.csv").read_bytes())
+            },
+            follow_redirects=False,
+        )
+    assert web._jobs == {}
+    assert list(web.JOBS_DIR.iterdir()) == []
+
+
+def test_a_typed_portfolio_that_cannot_be_saved_frees_its_place(
+    web: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "write_text", _disk_full)
+    with TestClient(web.app) as client, pytest.raises(OSError, match="No space left"):
+        client.post(
+            "/analyze/manual",
+            data={"isin": ["IE00B4L5Y983"], "name": [""], "quantity": ["10"], "cost": ["100"]},
+            follow_redirects=False,
+        )
+    assert web._jobs == {}
+    assert list(web.JOBS_DIR.iterdir()) == []
+
+
+def test_a_job_folder_that_cannot_be_made_frees_its_place(
+    web: ModuleType, examples_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "mkdir", _disk_full)
+    with TestClient(web.app) as client, pytest.raises(OSError, match="No space left"):
+        client.post(
+            "/analyze",
+            files={
+                "portfolio_file": ("p.csv", (examples_dir / "example_portfolio.csv").read_bytes())
+            },
+            follow_redirects=False,
+        )
+    assert web._jobs == {}
+
+
+# ----------------------------------------- the reports of a previous run are deleted
+JOB_ID = "0b3c5a52-8f7e-4a39-9a43-7c1f2d6e9b10"
+OTHER_ID = "5d2e8f61-3a4b-4c7d-8e9f-0a1b2c3d4e5f"
+
+
+def _start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("PA_JOBS_DIR", str(tmp_path / "jobs"))
+    spec = importlib.util.spec_from_file_location("portfolio_web_restart", WEB)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "portfolio_web_restart", module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_reports_of_a_previous_run_are_deleted_at_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = tmp_path / "jobs"
+    done = jobs / JOB_ID
+    done.mkdir(parents=True)
+    (done / "report.pdf").write_bytes(b"%PDF")
+    failed = jobs / OTHER_ID
+    failed.mkdir()
+    (failed / "portfolio.csv").write_text("x", encoding="utf-8")
+    (failed / "config.yaml").write_text("x", encoding="utf-8")
+    empty = jobs / "9f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f"
+    empty.mkdir()
+    _start(tmp_path, monkeypatch)
+    assert list(jobs.iterdir()) == []
+
+
+def test_nothing_else_in_the_jobs_folder_is_touched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    (jobs / "notes.txt").write_text("mine", encoding="utf-8")
+    mine = jobs / "my-reports"
+    mine.mkdir()
+    (mine / "report.pdf").write_bytes(b"%PDF")
+    # a job's name, but a file the program does not write
+    odd = jobs / JOB_ID
+    odd.mkdir()
+    (odd / "report.pdf").write_bytes(b"%PDF")
+    (odd / "thesis.docx").write_bytes(b"mine")
+    # a job's name, but a folder inside
+    nested = jobs / OTHER_ID
+    (nested / "sub").mkdir(parents=True)
+    # a file named like a job
+    (jobs / "9f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f").write_text("mine", encoding="utf-8")
+    _start(tmp_path, monkeypatch)
+    assert (jobs / "notes.txt").exists()
+    assert (mine / "report.pdf").exists()
+    assert (odd / "report.pdf").exists() and (odd / "thesis.docx").exists()
+    assert (nested / "sub").is_dir()
+    assert (jobs / "9f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f").is_file()
+
+
+def test_symbolic_links_are_not_followed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    jobs = tmp_path / "jobs"
+    jobs.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "report.pdf").write_bytes(b"%PDF")
+    (jobs / JOB_ID).symlink_to(outside, target_is_directory=True)
+    linked = jobs / OTHER_ID
+    linked.mkdir()
+    (linked / "report.pdf").symlink_to(outside / "report.pdf")
+    _start(tmp_path, monkeypatch)
+    assert (outside / "report.pdf").read_bytes() == b"%PDF"
+    assert (jobs / JOB_ID).is_symlink()
+    assert (linked / "report.pdf").is_symlink()
+
+
+def test_a_folder_that_cannot_be_read_or_deleted_does_not_stop_the_server(
+    web: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    web._remove_old_jobs(tmp_path / "missing")  # no folder: nothing to do
+    jobs = tmp_path / "old"
+    (jobs / JOB_ID).mkdir(parents=True)
+
+    def refuse(path: object) -> None:
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(web.os, "rmdir", refuse)
+    web._remove_old_jobs(jobs)
+    assert (jobs / JOB_ID).is_dir()

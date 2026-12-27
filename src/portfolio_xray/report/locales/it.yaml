@@ -246,6 +246,7 @@ diagnostics:
   fund_without_prices: "{isin} ({name}), EUR {value} ({share} del portafoglio): nessuno storico dei prezzi utilizzabile per {ticker}, quindi è esclusa. Per includerla indica sotto `instruments:` un altro `ticker:`, un `ticker_alternatives:` o un `proxy:`."
   bond_valued_at_cost: "{name} ({isin}): valutata al prezzo medio di carico, EUR {value}; per le obbligazioni qui non c'è un prezzo di mercato, quindi il valore reale può essere diverso."
   fund_valued_at_cost: "{name} ({isin}): nessun prezzo di mercato trovato, quindi è valutata al prezzo medio di carico, EUR {value}."
+  fund_valued_at_cost_fx: "{name} ({isin}): il prezzo di mercato è in {currency} e non si può convertire in euro (manca il cambio, o la valuta non è nota), quindi è valutata al prezzo medio di carico, EUR {value}."
   bond_not_configured: "{isin} ({name}), EUR {value} ({share} del portafoglio), sembra un'obbligazione ma non è stato possibile trovarne le condizioni, quindi è esclusa; descrivila sotto `bonds:` in un file YAML."
   bond_step_up_approximate: "{name} ({isin}): le cedole crescono nel tempo. È calcolata con il primo tasso, {coupon}%, senza premio fedeltà, quindi il rendimento è sottostimato."
   bond_rate_may_change: "{name} ({isin}): il tasso non è lo stesso per tutta la durata. È calcolata con quello di oggi, {coupon}%, senza variazioni future né premi, quindi il rendimento può essere impreciso."

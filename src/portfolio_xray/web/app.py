@@ -6,6 +6,8 @@ they go to a temporary folder that is removed when the server stops.
 
 The uploaded files are deleted as soon as the analysis ends. The report, and
 the job with it, is deleted ``PA_REPORT_MINUTES`` minutes later (30 by default).
+When the server starts, the job folders a previous run left in
+``PA_JOBS_DIR`` are deleted (and nothing else in it).
 
 The server may be shared, so what a visitor can ask of it is bounded: the size
 of the uploads, the analyses waiting (``PA_MAX_JOBS``, 4 by default), the
@@ -55,6 +57,49 @@ _temporary = (
 )
 JOBS_DIR = Path(os.environ["PA_JOBS_DIR"] if _temporary is None else _temporary.name)
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
+
+#: A job folder is named after its job, a version 4 UUID, and holds only the
+#: files the program writes there.
+_JOB_NAME = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+_JOB_FILES = frozenset(
+    {"portfolio", "config.yaml", "report.pdf"} | {"portfolio" + suffix for suffix in SUFFIXES}
+)
+
+
+def _remove_old_jobs(directory: Path) -> None:
+    """Delete the job folders a previous run of the server left in ``directory``.
+
+    Their jobs are gone with that run, so their reports can no longer be
+    reached. ``PA_JOBS_DIR`` may be a folder of the user's, so only what is
+    certainly a job folder is deleted: a real folder (not a link) named like a
+    job, holding nothing but regular files with the names the program gives
+    them. Anything else, inside or beside it, is left alone, and no link is
+    followed.
+    """
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return
+    for entry in entries:
+        if not _JOB_NAME.match(entry.name) or not entry.is_dir(follow_symlinks=False):
+            continue
+        try:
+            with os.scandir(entry.path) as inside:
+                files = list(inside)
+            if not all(f.name in _JOB_FILES and f.is_file(follow_symlinks=False) for f in files):
+                logger.warning(
+                    "left %s in place: it holds files the server did not write", entry.path
+                )
+                continue
+            for f in files:
+                os.unlink(f.path)  # unlink never follows a link
+            os.rmdir(entry.path)
+        except OSError:
+            logger.warning("could not delete the old job folder %s", entry.path, exc_info=True)
+
+
+if _temporary is None:  # a temporary folder is new, so it has nothing to delete
+    _remove_old_jobs(JOBS_DIR)
 
 # How long a finished report stays on the server before it is deleted.
 REPORT_SECONDS = 60 * float(os.environ.get("PA_REPORT_MINUTES", "30"))
@@ -197,7 +242,11 @@ def _new_job(language: str) -> tuple[Job, Path]:
     job = Job(id=str(uuid.uuid4()), language=language)
     _jobs[job.id] = job  # counted at once, before the upload is read
     job_dir = JOBS_DIR / job.id
-    job_dir.mkdir(parents=True)
+    try:
+        job_dir.mkdir(parents=True)
+    except BaseException:
+        _expire(job.id)
+        raise
     return job, job_dir
 
 
@@ -273,7 +322,9 @@ async def analyze(
             await _read_capped(portfolio_file, MAX_PORTFOLIO_BYTES, "portfolio")
         )
         config_path = await _save_config(config_file, job_dir)
-    except HTTPException:
+    except BaseException:
+        # Whatever went wrong (a refused upload, a full disk), the job never
+        # started: free its place in the queue.
         _expire(job.id)
         raise
 
@@ -304,12 +355,12 @@ async def analyze_manual(
         return page
 
     job, job_dir = _new_job(language)
-    portfolio_path = job_dir / "portfolio.csv"
-    portfolio_path.write_text(manual.to_csv(rows), encoding="utf-8")
     try:
+        portfolio_path = job_dir / "portfolio.csv"
+        portfolio_path.write_text(manual.to_csv(rows), encoding="utf-8")
         config_path = await _save_config(config_file, job_dir)
-    except HTTPException:
-        _expire(job.id)
+    except BaseException:
+        _expire(job.id)  # the job never started: free its place
         raise
 
     background.add_task(_run_job, job, portfolio_path, config_path)

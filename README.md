@@ -151,9 +151,9 @@ US dollars are converted; those in other currencies (Swiss francs, pounds,
 pence...) are not yet, nor those whose currency is not known, and the report
 names each one. A fund's currency exposure comes from its holdings for an
 equity fund, from its description for a hedged ("EUR Hedged", "EUR Daily
-Hedged", "EUR (Hedged)", "EUR-H"), bond, money-market or commodity fund (a gold
-ETC quoted in euro counts as dollars), and from your `currency_exposure` when
-you set one (see
+Hedged", "EUR (Hedged)", "EUR-H", "USD Hedged to EUR", UBS "hEUR"), bond,
+money-market or commodity fund (a gold ETC quoted in euro counts as dollars),
+and from your `currency_exposure` when you set one (see
 [docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md),
 section 10).
 
@@ -235,7 +235,10 @@ of the repository.
 ### Web interface
 
 A small local page to upload the portfolio file, or to type the positions one row at a time
-(ISIN, quantity and average cost; the name is optional, the value comes from market prices), and download the same PDF report:
+(ISIN, quantity and average cost; the name is optional, the value comes from market prices), and download the same PDF report.
+A typed fund is worth its quantity at the last price in euro: a price in another currency is
+converted at the last exchange rate (pence divided by 100 first); when it cannot be, the fund is
+valued at its average cost, with a warning.
 
 ```bash
 pip install "portfolio-xray[web]"
@@ -244,7 +247,9 @@ portfolio-xray web
 
 Then open <http://localhost:8080> (`--port` changes it). Without `PA_JOBS_DIR`, uploads and reports
 go to a temporary folder that is removed when the server stops. The uploaded file is deleted as
-soon as the analysis ends, and the report `PA_REPORT_MINUTES` minutes later (30 by default). With Docker, see above or run
+soon as the analysis ends, and the report `PA_REPORT_MINUTES` minutes later (30 by default).
+When the server starts, it deletes the job folders a previous run left in `PA_JOBS_DIR`, whose
+reports can no longer be reached; nothing else in that folder is touched. With Docker, see above or run
 `docker compose up --build` from a clone. The page has no login: keep it on your computer.
 
 What a visitor can ask of the server is bounded: a portfolio file up to 1 MiB, a configuration up
