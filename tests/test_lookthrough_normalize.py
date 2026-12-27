@@ -183,3 +183,10 @@ def test_no_funds_returns_the_frame_unchanged() -> None:
         {"name": ["APPLE INC"], "country": ["United States"], "sector": ["x"], "residual": [False]}
     )
     assert reclassify_internal_funds(frame) is frame
+
+
+def test_company_key_ignores_accents() -> None:
+    assert company_key("Nestlé") == company_key("Nestle") == "NESTLE"
+    assert company_key("NESTLÉ SA") == company_key("Nestle S.A.") == "NESTLE"
+    assert company_key("L'Oréal") == company_key("L'OREAL")
+    assert company_key("Société Générale") == "SOCIETE GENERALE"

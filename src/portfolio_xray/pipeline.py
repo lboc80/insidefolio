@@ -32,6 +32,7 @@ from portfolio_xray.config.models import (
 )
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.fixed_income.duration import modified_duration
+from portfolio_xray.fixed_income.horizon import rate_between, years_to_maturity
 from portfolio_xray.fixed_income.settlement import settlement_date
 from portfolio_xray.fixed_income.ytm import yield_to_maturity
 from portfolio_xray.importers.standard import load_portfolio
@@ -138,14 +139,18 @@ progress indicator); may be ``None``."""
 # ------------------------------------------------------------------ result
 @dataclass(frozen=True)
 class ReconciledBond:
-    """One held bond with its config and computed YTM/duration."""
+    """One held bond with its config and computed YTM/duration.
+
+    ``ytm`` is ``None`` when no yield prices the bond at its value (a warning
+    says so); the bond then earns the risk-free rate."""
 
     isin: str
     config: BondConfig
     market_value: float
-    ytm: float
+    ytm: float | None
     modified_duration: float
     vol: float
+    years_to_maturity: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -375,8 +380,23 @@ def run_analysis(
     weekly_full, freq_full = estimation_panel(panel_full, weekly=model.weekly_covariance)
 
     stage("Reconciling fixed income")
-    bonds = _reconcile_bonds(config, bond_vals, resolved_as_of, model.fixed_income_vol_default)
-    fi_positions = [FixedIncomePosition(b.market_value, b.ytm, b.vol) for b in bonds]
+    bonds = _reconcile_bonds(
+        config,
+        bond_vals,
+        resolved_as_of,
+        model.fixed_income_vol_default,
+        model.risk_free_rate,
+        diagnostics,
+    )
+    # One year of return: the blend's expected return and Sharpe are annual.
+    fi_positions = [
+        FixedIncomePosition(
+            b.market_value,
+            rate_between(b.ytm, b.years_to_maturity, 0.0, 1.0, model.risk_free_rate),
+            b.vol,
+        )
+        for b in bonds
+    ]
 
     cash_yields = _money_market_yields(config, fetcher, cash_like_tickers, diagnostics)
 
@@ -501,7 +521,7 @@ def run_analysis(
         fallbacks,
         values,
         bond_vals,
-        fi_positions,
+        bonds,
         equity_total,
         total_value,
         cash_yields,
@@ -1210,11 +1230,19 @@ def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:
     return float(series.iloc[-1])
 
 
+#: Below this yield (the low end of the usual YTM bracket) the bond is days
+#: from maturity and its price, not its yield, sets the number: the duration
+#: is discounted at the risk-free rate instead.
+_DURATION_MIN_YIELD = -0.5
+
+
 def _reconcile_bonds(
     config: AppConfig,
     bond_vals: dict[str, float],
     as_of: date,
     default_vol: float,
+    risk_free_rate: float,
+    diagnostics: Diagnostics,
 ) -> list[ReconciledBond]:
     out: list[ReconciledBond] = []
     settled = settlement_date(as_of)  # MOT prices settle T+2 (TARGET calendar)
@@ -1222,10 +1250,27 @@ def _reconcile_bonds(
         value = bond_vals.get(bond_cfg.isin)
         if value is None:
             continue
-        ytm = yield_to_maturity(bond_cfg, value, settled)
+        ytm: float | None
+        try:
+            ytm = yield_to_maturity(bond_cfg, value, settled)
+        except ValueError:
+            ytm = None
+            diagnostics.warn(
+                "bond_ytm_unavailable",
+                f"{bond_cfg.name} ({bond_cfg.isin}): no yield to maturity matches its value of "
+                f"EUR {value:,.2f}, so it is counted at the risk-free rate "
+                f"({risk_free_rate:.2%}).",
+                isin=bond_cfg.isin,
+                name=bond_cfg.name,
+                value=f"{value:,.2f}",
+                rate=f"{risk_free_rate:.2%}",
+            )
         duration = bond_cfg.duration
         if duration is None:
-            duration = modified_duration(bond_cfg, value, settled)
+            usable = ytm is not None and ytm > _DURATION_MIN_YIELD
+            duration = modified_duration(
+                bond_cfg, value, settled, rate=ytm if usable else risk_free_rate
+            )
         vol = bond_cfg.annual_vol if bond_cfg.annual_vol is not None else default_vol
         out.append(
             ReconciledBond(
@@ -1235,6 +1280,7 @@ def _reconcile_bonds(
                 ytm=ytm,
                 modified_duration=duration,
                 vol=vol,
+                years_to_maturity=years_to_maturity(bond_cfg, settled),
             )
         )
     return out
@@ -1456,6 +1502,30 @@ def _by_ticker(config: AppConfig) -> dict[str, str]:
     return {cfg.ticker: isin for isin, cfg in config.instruments.items() if cfg.ticker}
 
 
+def _fixed_income_rates(
+    bonds: Sequence[ReconciledBond], horizon_years: int, steps_per_year: int, risk_free_rate: float
+) -> np.ndarray:
+    """The annual rate of the fixed-income sleeve in each Monte Carlo step:
+    every bond's yield to maturity until it is repaid, then the risk-free
+    rate, weighted by today's values. With every bond maturing after the
+    horizon this is the value-weighted yield in every step."""
+    n = horizon_years * steps_per_year
+    rates = np.zeros(n)
+    total = sum(b.market_value for b in bonds)
+    if total <= 0:
+        return rates
+    dt = 1 / steps_per_year
+    for b in bonds:
+        weight = b.market_value / total
+        rates += weight * np.array(
+            [
+                rate_between(b.ytm, b.years_to_maturity, t * dt, (t + 1) * dt, risk_free_rate)
+                for t in range(n)
+            ]
+        )
+    return rates
+
+
 def _run_montecarlo(
     config: AppConfig,
     fetcher: SeriesFetcher,
@@ -1464,7 +1534,7 @@ def _run_montecarlo(
     fallbacks: dict[str, str | None],
     values: dict[str, float],
     bond_vals: dict[str, float],
-    fi_positions: list[FixedIncomePosition],
+    bonds: list[ReconciledBond],
     equity_value: float,
     total_value: float,
     cash_yields: dict[str, float],
@@ -1503,7 +1573,12 @@ def _run_montecarlo(
         as_of=as_of,
     )
     fixed_income_value = sum(bond_vals.values())
-    _fi_total, fi_return, fi_vol = aggregate_fixed_income(fi_positions)
+    fi_return = _fixed_income_rates(
+        bonds, mc.horizon_years, mc.steps_per_year, config.model.risk_free_rate
+    )
+    _fi_total, _fi_ytm, fi_vol = aggregate_fixed_income(
+        [FixedIncomePosition(b.market_value, 0.0, b.vol) for b in bonds]
+    )
 
     common = {
         "horizon_years": mc.horizon_years,
@@ -1566,7 +1641,14 @@ def _run_montecarlo(
         "multivariate": traj_multivariate + residual,
     }
     summaries = {
-        method: summarise(traj, total_value, invested_capital, horizon_years=mc.horizon_years)
+        method: summarise(
+            traj,
+            total_value,
+            invested_capital,
+            horizon_years=mc.horizon_years,
+            contribution=mc.contribution,
+            steps_per_year=mc.steps_per_year,
+        )
         for method, traj in trajectories.items()
     }
     return MonteCarloSection(

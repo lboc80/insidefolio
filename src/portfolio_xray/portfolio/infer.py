@@ -70,6 +70,7 @@ BOND_NOTES = (
     "bond_variable_approximate",
     "bond_foreign_currency",
     "bond_valued_at_cost",
+    "bond_ytm_unavailable",
 )
 
 _BOND_NAME = re.compile(

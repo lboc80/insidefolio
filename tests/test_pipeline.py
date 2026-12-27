@@ -141,12 +141,46 @@ def test_stress(analysis: Any, reference: dict[str, Any]) -> None:
     assert worst_got == pytest.approx(worst_ref, rel=1e-6)
 
 
-def test_monte_carlo(analysis: Any, reference: dict[str, Any]) -> None:
+def test_monte_carlo_matches_the_legacy_while_the_bond_earns_its_yield(
+    scenario: ReferenceScenario,
+    example_config: AppConfig,
+    examples_dir: Path,
+    reference: dict[str, Any],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The legacy earned the bond's yield for the whole horizon: with that rate
+    # in every step the simulations are the legacy's.
+    from portfolio_xray import pipeline
+
+    def legacy_rates(bonds: Any, horizon_years: int, steps_per_year: int, rf: float) -> Any:
+        total = sum(b.market_value for b in bonds)
+        ytm = sum(b.ytm * b.market_value for b in bonds) / total
+        return np.full(horizon_years * steps_per_year, ytm)
+
+    monkeypatch.setattr(pipeline, "_fixed_income_rates", legacy_rates)
+    config = with_holdings_dir(example_config, tmp_path)
+    with activate(scenario.yahoo, scenario.http):
+        legacy = run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
+    for method in ("gbm", "bootstrap", "multivariate"):
+        got = legacy.monte_carlo.summaries[method]
+        ref = reference["monte_carlo"]["simulations"][method]
+        for p in (5, 50, 95):
+            assert got.percentiles[p] == pytest.approx(ref["percentiles"][str(p)], rel=1e-6)
+
+
+def test_monte_carlo(analysis: Any, reference: dict[str, Any], example_config: AppConfig) -> None:
+    # The BTP matures in June 2027: from then on it earns the risk-free rate,
+    # a little below its yield, so every percentile ends a little lower.
+    (bond,) = analysis.bonds
+    assert bond.years_to_maturity < 2 and bond.ytm > example_config.model.risk_free_rate
     for method in ("gbm", "bootstrap", "multivariate"):
         got = analysis.monte_carlo.summaries[method]
         ref = reference["monte_carlo"]["simulations"][method]
         for p in (5, 50, 95):
-            assert got.percentiles[p] == pytest.approx(ref["percentiles"][str(p)], rel=1e-6)
+            legacy = ref["percentiles"][str(p)]
+            assert got.percentiles[p] < legacy
+            assert got.percentiles[p] == pytest.approx(legacy, rel=1e-3)
 
 
 def test_frontier(analysis: Any, reference: dict[str, Any]) -> None:

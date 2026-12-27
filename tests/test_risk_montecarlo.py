@@ -454,3 +454,75 @@ def test_a_month_missing_mid_series_is_not_read_as_one_monthly_return() -> None:
     mu, sigma = params.per_asset["A"]
     assert mu == pytest.approx(1.01**12 - 1)  # no 2-month change counted as one month
     assert sigma == pytest.approx(0.0, abs=1e-12)
+
+
+def _flat_with_contributions(start: float, contribution: float, years: int) -> np.ndarray:
+    """Every path is worth ``start`` plus the contributions so far: no return at all."""
+    steps = np.arange(1, years * 12 + 1)
+    return np.tile(start + contribution * steps, (3, 1)).astype(float)
+
+
+def test_contributions_are_not_read_as_return() -> None:
+    traj = _flat_with_contributions(10_000.0, 500.0, 10)
+    summary = summarise(
+        traj,
+        initial_value=10_000.0,
+        contributed_capital=70_000.0,
+        horizon_years=10,
+        contribution=500.0,
+        steps_per_year=12,
+    )
+    assert summary.percentiles[50] == pytest.approx(70_000.0)
+    assert summary.cagr == pytest.approx(0.0, abs=1e-9)
+
+
+def test_the_cagr_with_contributions_is_the_rate_that_grows_them_to_the_median() -> None:
+    rate, years, contribution = 0.05, 10, 500.0
+    step = (1 + rate) ** (1 / 12)
+    value = 10_000.0
+    path = []
+    for _ in range(years * 12):
+        value = value * step + contribution  # the simulators' timing
+        path.append(value)
+    traj = np.tile(np.array(path), (3, 1))
+    summary = summarise(
+        traj,
+        initial_value=10_000.0,
+        contributed_capital=70_000.0,
+        horizon_years=years,
+        contribution=contribution,
+        steps_per_year=12,
+    )
+    assert summary.cagr == pytest.approx(rate, rel=1e-9)
+
+
+def test_without_contributions_the_cagr_is_unchanged() -> None:
+    traj = np.tile(np.linspace(10_000.0, 25_000.0, 120), (3, 1))
+    old = (25_000.0 / 10_000.0) ** (1 / 10) - 1
+    summary = summarise(
+        traj, initial_value=10_000.0, contributed_capital=10_000.0, horizon_years=10
+    )
+    assert summary.cagr == old
+    explicit = summarise(
+        traj,
+        initial_value=10_000.0,
+        contributed_capital=10_000.0,
+        horizon_years=10,
+        contribution=0.0,
+        steps_per_year=12,
+    )
+    assert explicit.cagr == old
+
+
+def test_the_money_weighted_rate_outside_the_usual_range() -> None:
+    from portfolio_xray.risk.montecarlo import _money_weighted_rate
+
+    # a median below what the contributions alone add up to: the lowest rate
+    assert _money_weighted_rate(100.0, 10_000.0, 500.0, 10, 12) == -0.9999
+    # 150 % a year is above the first bracket: it is widened, not capped
+    rate = 1.5
+    step = (1 + rate) ** (1 / 12)
+    value = 1000.0
+    for _ in range(24):
+        value = value * step + 10.0
+    assert _money_weighted_rate(value, 1000.0, 10.0, 2, 12) == pytest.approx(rate, rel=1e-9)
