@@ -261,8 +261,10 @@ is quoted in. For each fund, in this order:
 1. the `currency_exposure` you configure, always;
 2. a currency hedge in its name, for any fund, equity included: "EUR Hedged",
    "EUR-Hedged", "EUR Hdg", "EUR Daily (or Monthly) Hedged", "EUR (Hedged)",
-   "EUR-H", "Hedged (to) EUR". "Unhedged", "Non-Hedged", "Not Hedged" and
-   names such as "EUR High Yield" are not hedges. Both names are read: the one
+   "EUR-H", "Hedged (to) EUR", the UBS "hEUR" ("hUSD", "hGBP", "hCHF"...).
+   "Hedged to" names the currency hedged into: "USD Hedged to EUR" is euro.
+   "Unhedged", "Non-Hedged", "Not Hedged" and names such as "EUR High Yield"
+   are not hedges. Both names are read: the one
    in the portfolio file and the official one in the fund facts, kept as `name`
    in the inferred instrument (brokers abbreviate it: "WT PHYS GOLD EUR" is
    "WisdomTree Physical Gold - EUR Daily Hedged");

@@ -733,11 +733,12 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
     """Give a value to the positions that come without one.
 
     A portfolio typed into the web page has a quantity and an average cost but
-    no value. A fund is worth its quantity at the last market price (in euro);
-    a bond, which has no such price here, is worth its nominal at its average
-    cost (a price per 100). Whatever cannot be priced is valued at cost, with
-    a warning. Positions that already have a value, or no average cost, are
-    left as they are.
+    no value. A fund is worth its quantity at the last market price in euro
+    (see :func:`_last_price_in_eur`); a bond, which has no such price here, is
+    worth its nominal at its average cost (a price per 100). A fund with no
+    price, or with a price that cannot be converted to euro, is valued at
+    cost, with a warning. Positions that already have a value, or no average
+    cost, are left as they are.
     """
     unvalued = [p for p in raw.positions if p.value <= 0 and p.quantity > 0 and p.average_cost]
     if not unvalued:
@@ -764,13 +765,14 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
     tickers.update({i: t for i, t in resolver.resolve_many(to_resolve).items() if t})
 
     as_of = raw.extraction_date.date() if raw.extraction_date else date.today()
-    last: dict[str, float | None] = {}
+    last: dict[str, _Quote | None] = {}
     if tickers:
         isin_by_ticker = {t: i for i, t in tickers.items()}
         instruments = {i: InstrumentConfig(ticker=t) for i, t in tickers.items()}
         known = config.model_copy(update={"instruments": {**instruments, **config.instruments}})
         fetcher = _build_sources(known, list(isin_by_ticker), isin_by_ticker, as_of, Diagnostics())
-        last = {i: _last_close(fetcher, t) for i, t in tickers.items()}
+        overrides = config.sources.ticker_currency_overrides
+        last = {i: _last_price_in_eur(fetcher, t, overrides) for i, t in tickers.items()}
 
     valued: dict[str, Position] = {}
     for p in unvalued:
@@ -778,7 +780,7 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
         is_bond = p.isin not in tickers and (
             p.isin in config.bond_isins or is_bond_like(p.name) or p.isin in resolver.bonds
         )
-        market = last.get(p.isin)
+        quote = last.get(p.isin)
         if is_bond:
             value, price = round(p.quantity * cost / 100.0, 2), cost
             diagnostics.info(
@@ -789,8 +791,20 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
                 name=p.name,
                 value=f"{value:,.2f}",
             )
-        elif market is not None and market > 0:
-            value, price = round(p.quantity * market, 2), market
+        elif quote is not None and quote.eur is not None and quote.eur > 0:
+            value, price = round(p.quantity * quote.eur, 2), quote.eur
+        elif quote is not None:
+            value, price = round(p.quantity * cost, 2), cost
+            shown = quote.currency or "unknown"
+            diagnostics.warn(
+                "fund_valued_at_cost_fx",
+                f"{p.name} ({p.isin}): its market price is in {shown} and cannot be converted"
+                f" to euro, so it is valued at its average cost, EUR {value:,.2f}.",
+                isin=p.isin,
+                name=p.name,
+                value=f"{value:,.2f}",
+                currency=shown,
+            )
         else:
             value, price = round(p.quantity * cost, 2), cost
             diagnostics.warn(
@@ -1138,6 +1152,50 @@ def _money_market_yields(
             ticker=ticker,
         )
     return out
+
+
+#: Yahoo codes of a price in hundredths of a currency: (currency, divisor).
+_SUBUNITS: dict[str, tuple[str, float]] = {"GBp": ("GBP", 100.0), "GBX": ("GBP", 100.0)}
+
+
+@dataclass(frozen=True)
+class _Quote:
+    """The last market price of a fund."""
+
+    eur: float | None
+    """In euro; ``None`` when it cannot be converted."""
+    currency: str | None
+    """The currency it is quoted in; ``None`` when not known."""
+
+
+def _last_price_in_eur(
+    fetcher: SeriesFetcher, ticker: str, overrides: Mapping[str, str] | None
+) -> _Quote | None:
+    """The last close of ``ticker`` and its value in euro; ``None`` without a price.
+
+    The close as served, converted once from the currency it is in (see
+    :func:`~portfolio_xray.prices.fx.series_currency`): a justETF price or a
+    euro listing as it is; pence (``GBp``) divided by 100 into pounds first;
+    any other currency at the last Yahoo ``EUR<currency>=X`` rate. The value
+    in euro is ``None`` when that rate is not available or the currency is not
+    known.
+    """
+    found = fetcher.fetch(ticker, "max", "1d")
+    if found is None or len(found.series) == 0:
+        found = fetcher.fetch(ticker, "5d", "1d")
+    if found is None or len(found.series) == 0:
+        return None
+    currency = series_currency(found, overrides)
+    if currency is None:
+        return _Quote(None, None)
+    base, divisor = _SUBUNITS.get(currency, (currency, 1.0))
+    price = float(found.series.iloc[-1]) / divisor
+    if base == "EUR":
+        return _Quote(price, currency)
+    rates = fetcher.get(f"EUR{base}=X", "1mo", "1d")
+    if rates is None or len(rates) == 0 or not float(rates.iloc[-1]) > 0:
+        return _Quote(None, currency)
+    return _Quote(price / float(rates.iloc[-1]), currency)
 
 
 def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:

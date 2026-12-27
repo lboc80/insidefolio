@@ -258,3 +258,24 @@ def test_a_manual_exposure_wins_over_a_hedge_variant() -> None:
     out = _currency_map(config, ["GBSE.MI"], {"GBSE.MI": gold}, [], diag, {})
     assert out["GBSE.MI"] == {"USD": 1.0}
     assert not diag.has("currency_from_hedge")
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("UBS Core MSCI World UCITS ETF hEUR acc", "EUR"),
+        ("UBS Core MSCI World hEUR", "EUR"),
+        ("UBS ETF (IE) S&P 500 ESG UCITS ETF (hUSD) A-acc", "USD"),
+        ("UBS MSCI EMU hGBP dis", "GBP"),
+        ("UBS SBI Foreign AAA-BBB hCHF", "CHF"),
+        ("Fund USD Hedged to EUR", "EUR"),
+        ("Fund USD hedged to EUR Acc", "EUR"),
+    ],
+)
+def test_ubs_share_classes_and_hedged_to(name: str, expected: str) -> None:
+    assert fund_currency((name,), None, None) == FundCurrency(expected, "hedged")
+
+
+@pytest.mark.parametrize("name", ["Fund HEUR Index", "Theurgy Capital", "Fund heuristic EUR"])
+def test_a_lowercase_h_must_stand_alone_before_the_code(name: str) -> None:
+    assert fund_currency((name,), None, None) is None
