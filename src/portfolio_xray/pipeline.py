@@ -635,7 +635,8 @@ def fetch_fund_holdings(
             get=get,
             now=now,
             reject_countries=instrument.holdings_reject_countries if instrument else (),
-            use_default_chain=True,
+            # etfcompare knows funds only
+            use_default_chain=instrument is None or not instrument.is_stock,
             diagnostics=diagnostics,
         )
         funds.append(FundInput(ticker, value, held))
@@ -788,7 +789,14 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
     last: dict[str, _Quote | None] = {}
     if tickers:
         isin_by_ticker = {t: i for i, t in tickers.items()}
-        instruments = {i: InstrumentConfig(ticker=t) for i, t in tickers.items()}
+        instruments = {
+            i: InstrumentConfig(
+                ticker=t,
+                security_type=resolver.security_types.get(i),
+                ticker_alternatives=resolver.alternatives.get(i, []),
+            )
+            for i, t in tickers.items()
+        }
         known = config.model_copy(update={"instruments": {**instruments, **config.instruments}})
         fetcher = _build_sources(known, list(isin_by_ticker), isin_by_ticker, as_of, Diagnostics())
         overrides = config.sources.ticker_currency_overrides
@@ -1087,18 +1095,26 @@ def _build_sources(
         if config.instruments[isin_by_ticker[t]].ticker_alternatives
     }
     yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives)
-    justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if isin_by_ticker else None
+    # justETF lists funds: a single share is priced on Yahoo only
+    stocks = {
+        t
+        for t, isin in isin_by_ticker.items()
+        if isin in config.instruments and config.instruments[isin].is_stock
+    }
+    funds = set(isin_by_ticker) - stocks
+    justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if funds else None
     ecb = None
     if config.sources.fx_from_ecb:
         cache = Path(config.model.lookthrough.holdings_dir) / "eurusd.csv"
         ecb = EcbFxProvider(diagnostics=diagnostics, cache_file=cache)
         ecb.start()  # slow download: overlap it with the price fetches
-    sources = config.sources.etf_price_sources if isin_by_ticker else ("yahoo",)
+    sources = config.sources.etf_price_sources if funds else ("yahoo",)
     return SeriesFetcher(
         sources=sources,
         yahoo=yahoo,
         justetf=justetf,
         isin_by_ticker=isin_by_ticker,
+        yahoo_only=stocks,
         spike_threshold=config.model.spike_threshold,
         diagnostics=diagnostics,
         to_eur=eur_converter(

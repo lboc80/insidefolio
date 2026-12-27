@@ -48,7 +48,8 @@ def classify(
 ) -> Portfolio:
     """Assign instrument types from the configuration.
 
-    Funds are ISINs under ``instruments:``, bonds under ``bonds:``; anything
+    Funds are ISINs under ``instruments:`` (single shares, by their
+    ``security_type``, are stocks), bonds under ``bonds:``; anything
     else stays ``UNKNOWN`` — an error by default (``portfolio.unknown_isin``),
     or a warning when the configuration says so.
     """
@@ -56,7 +57,8 @@ def classify(
     typed: list[Position] = []
     for p in portfolio.positions:
         if p.isin in config.instruments:
-            typed.append(p.with_type(InstrumentType.FUND))
+            stock = config.instruments[p.isin].is_stock
+            typed.append(p.with_type(InstrumentType.STOCK if stock else InstrumentType.FUND))
         elif p.isin in config.bond_isins:
             typed.append(p.with_type(InstrumentType.BOND))
         else:

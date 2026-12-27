@@ -1,0 +1,259 @@
+"""Single shares are recognised from OpenFIGI, priced on their home exchange
+and kept away from the fund-only sources (justETF, etfcompare)."""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from portfolio_xray.config.models import AppConfig, InstrumentConfig, OpenFigiConfig
+from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.instruments.resolver import IsinResolver
+from portfolio_xray.portfolio.aggregate import classify
+from portfolio_xray.portfolio.infer import complete_config
+from portfolio_xray.portfolio.schema import InstrumentType, Portfolio, Position
+from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
+from portfolio_xray.testing.stocks import STOCKS, stock_listings
+
+APPLE = STOCKS["apple"].isin
+FUND = "IE0000000009"
+
+
+def _listing(code: str, ticker: str, name: str, kind: str) -> dict[str, str]:
+    return {
+        "exchCode": code,
+        "ticker": ticker,
+        "name": name,
+        "marketSector": "Equity",
+        "securityType": kind,
+        "securityType2": kind,
+    }
+
+
+def make(listings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, **kwargs: Any) -> IsinResolver:
+    fake = FakeOpenFigi(listings)
+    install(monkeypatch, fake)
+    kwargs.setdefault("environ", {})
+    kwargs.setdefault("diagnostics", Diagnostics())
+    return IsinResolver(OpenFigiConfig(), **kwargs)
+
+
+# -------------------------------------------------------------- resolver
+@pytest.mark.parametrize(
+    ("kind", "expected"),
+    [
+        ("Preference", "preferred"),
+        ("Depositary Receipt", "adr"),
+        ("REIT", "reit"),
+        ("Mutual Fund", "fund"),
+    ],
+)
+def test_security_types(kind: str, expected: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    isin = "US0000000001"
+    resolver = make({isin: [_listing("US", "XYZ", "XYZ", kind)]}, monkeypatch)
+    resolver.resolve(isin)
+    assert resolver.security_types[isin] == expected
+
+
+def test_a_fund_keeps_the_usual_order_and_no_alternatives(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    listings = [
+        _listing("US", "OTCF", "WORLD ETF", "Mutual Fund"),
+        _listing("GY", "EUNL", "WORLD ETF", "Mutual Fund"),
+        _listing("IM", "SWDA", "WORLD ETF", "Mutual Fund"),
+    ]
+    resolver = make({FUND: listings}, monkeypatch)
+    assert resolver.resolve(FUND) == "SWDA.MI"
+    assert resolver.security_types[FUND] == "fund"
+
+
+def test_listings_that_disagree_are_not_a_share(monkeypatch: pytest.MonkeyPatch) -> None:
+    listings = [
+        _listing("US", "ABC", "ABC", "Common Stock"),
+        _listing("UN", "ABC", "ABC", "Depositary Receipt"),
+    ]
+    resolver = make({"US0000000001": listings}, monkeypatch)
+    resolver.resolve("US0000000001")
+    assert resolver.security_types["US0000000001"] is None
+
+
+def test_the_type_is_cached_with_the_ticker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    make(stock_listings(["apple"]), monkeypatch, cache_file=cache).resolve(APPLE)
+    entry = json.loads(cache.read_text(encoding="utf-8"))[APPLE]
+    assert entry == {"ticker": "1AAPL.MI", "type": "common_stock"}
+
+    again = make({}, monkeypatch, cache_file=cache)
+    assert again.resolve(APPLE) == "1AAPL.MI"
+    assert again.security_types[APPLE] == "common_stock"
+
+
+def test_an_old_cache_entry_is_asked_again_for_its_type(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    bond = "IT0000000015"
+    cache.write_text(
+        json.dumps({APPLE: "1AAPL.MI", FUND: "SWDA.MI", bond: "bond:BTPS 3 08/01/29"}),
+        encoding="utf-8",
+    )
+    fund = [_listing("IM", "SWDA", "WORLD ETF", "Mutual Fund")]
+    resolver = make({**stock_listings(["apple"]), FUND: fund}, monkeypatch, cache_file=cache)
+    assert resolver.resolve_many([APPLE, FUND, bond]) == {
+        APPLE: "1AAPL.MI",
+        FUND: "SWDA.MI",
+        bond: None,
+    }
+    assert resolver.security_types == {APPLE: "common_stock", FUND: "fund"}
+    assert resolver.bonds == {bond: "BTPS 3 08/01/29"}
+    stored = json.loads(cache.read_text(encoding="utf-8"))
+    assert stored[FUND] == {"ticker": "SWDA.MI", "type": "fund"}
+    assert stored[bond] == "bond:BTPS 3 08/01/29"
+
+    # asked once: the next run reads the type from the file
+    again = make({}, monkeypatch, cache_file=cache)
+    again.resolve_many([APPLE, FUND])
+    assert again.security_types == {APPLE: "common_stock", FUND: "fund"}
+
+
+@pytest.mark.parametrize("status", [429, 500])
+def test_an_old_cache_entry_still_works_when_openfigi_is_down(
+    status: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    cache.write_text(json.dumps({FUND: "SWDA.MI"}), encoding="utf-8")
+    fake = FakeOpenFigi({}, status_code=status)
+    install(monkeypatch, fake)
+    resolver = IsinResolver(OpenFigiConfig(), cache_file=cache, environ={})
+    assert resolver.resolve(FUND) == "SWDA.MI"
+    assert FUND not in resolver.security_types
+    # not rewritten: it is asked again next time
+    assert json.loads(cache.read_text(encoding="utf-8")) == {FUND: "SWDA.MI"}
+
+
+def test_an_old_cache_entry_openfigi_no_longer_knows_keeps_its_ticker(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    cache.write_text(json.dumps({FUND: "SWDA.MI"}), encoding="utf-8")
+    resolver = make({}, monkeypatch, cache_file=cache)
+    assert resolver.resolve(FUND) == "SWDA.MI"
+    assert json.loads(cache.read_text(encoding="utf-8")) == {
+        FUND: {"ticker": "SWDA.MI", "type": None}
+    }
+
+
+def test_unreadable_cache_entries_are_dropped_one_by_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    entries = {
+        FUND: {"ticker": "SWDA.MI", "type": "fund"},
+        APPLE: {"ticker": "AAPL", "type": "spaceship"},
+        "US0000000001": 42,
+    }
+    cache.write_text(json.dumps(entries), encoding="utf-8")
+    resolver = make(stock_listings(["apple"]), monkeypatch, cache_file=cache)
+    assert resolver.resolve_many([FUND, APPLE, "US0000000001"]) == {
+        FUND: "SWDA.MI",
+        APPLE: "1AAPL.MI",
+        "US0000000001": None,
+    }
+    assert resolver.security_types[APPLE] == "common_stock"
+
+
+def test_with_openfigi_disabled_an_old_entry_is_used_as_it_is(tmp_path: Path) -> None:
+    cache = tmp_path / "tickers.json"
+    cache.write_text(json.dumps({FUND: "SWDA.MI"}), encoding="utf-8")
+    resolver = IsinResolver(OpenFigiConfig(enabled=False), cache_file=cache, environ={})
+    assert resolver.resolve(FUND) == "SWDA.MI"
+
+
+# ------------------------------------------------------- inference, classify
+def _portfolio(*isins: tuple[str, str, float]) -> Portfolio:
+    return Portfolio.from_positions(
+        [Position(isin=i, name=n, quantity=10, value=v) for i, n, v in isins],
+        extraction_date=datetime(2026, 1, 1),
+    )
+
+
+def _resolver(listings: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> IsinResolver:
+    return make(listings, monkeypatch)
+
+
+def test_shares_are_inferred_without_fund_facts_and_classified_as_stocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fund = [_listing("GY", "WRLD", "WORLD ETF", "Mutual Fund")]
+    listings = {**stock_listings(["apple", "bp"]), FUND: fund}
+    portfolio = _portfolio(
+        (APPLE, "APPLE INC", 2000.0),
+        (STOCKS["bp"].isin, "BP PLC", 1000.0),
+        (FUND, "WORLD ETF", 7000.0),
+    )
+    asked: list[str] = []
+
+    def facts(isin: str) -> None:
+        asked.append(isin)
+
+    diag = Diagnostics()
+    config = complete_config(
+        AppConfig(), portfolio, _resolver(listings, monkeypatch), diag, facts=facts
+    )
+    apple = config.instruments[APPLE]
+    assert apple.security_type == "common_stock"
+    assert apple.is_stock and not apple.cash_like and apple.proxy is None
+    assert config.instruments[FUND].security_type == "fund"
+    assert asked == [FUND]  # etfcompare is asked about the fund only
+    notes = [d.message for d in diag if d.code == "instrument_inferred"]
+    assert any(APPLE in m and "single share" in m for m in notes)
+
+    typed = classify(portfolio, config)
+    kinds = {p.isin: p.instrument_type for p in typed}
+    assert kinds == {
+        APPLE: InstrumentType.STOCK,
+        STOCKS["bp"].isin: InstrumentType.STOCK,
+        FUND: InstrumentType.FUND,
+    }
+    assert {p.isin for p in typed.funds} == set(kinds)  # all in the optimised sleeve
+
+
+def test_a_configured_instrument_stays_as_the_user_wrote_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    portfolio = _portfolio((APPLE, "APPLE INC", 1000.0), (STOCKS["eni"].isin, "ENI SPA", 500.0))
+    configured = AppConfig(
+        instruments={
+            # a ticker but no type: a fund, as before, and no request is made
+            APPLE: InstrumentConfig(ticker="1AAPL.MI", bounds=(0.0, 1.0)),
+            # an explicit type and ticker
+            STOCKS["eni"].isin: InstrumentConfig(
+                ticker="ENI.DE", security_type="common_stock", bounds=(0.0, 1.0)
+            ),
+        }
+    )
+    fake = FakeOpenFigi(stock_listings())
+    install(monkeypatch, fake)
+    resolver = IsinResolver(OpenFigiConfig(), environ={})
+    config = complete_config(configured, portfolio, resolver, Diagnostics())
+    assert config is configured and not fake.calls
+    kinds = {p.isin: p.instrument_type for p in classify(portfolio, config)}
+    assert kinds == {APPLE: InstrumentType.FUND, STOCKS["eni"].isin: InstrumentType.STOCK}
+
+
+def test_a_configured_type_wins_over_openfigi(monkeypatch: pytest.MonkeyPatch) -> None:
+    portfolio = _portfolio((APPLE, "APPLE INC", 1000.0))
+    configured = AppConfig(instruments={APPLE: InstrumentConfig(security_type="fund")})
+    config = complete_config(
+        configured, portfolio, _resolver(stock_listings(["apple"]), monkeypatch), Diagnostics()
+    )
+    apple = config.instruments[APPLE]
+    assert apple.ticker is not None and apple.security_type == "fund"
+    assert classify(portfolio, config).positions[0].instrument_type is InstrumentType.FUND

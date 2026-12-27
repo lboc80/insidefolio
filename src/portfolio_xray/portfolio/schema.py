@@ -30,7 +30,8 @@ class InstrumentType(str, Enum):
     BOND = "bond"
     """Fixed-income security priced per 100 nominal: outside the covariance."""
     STOCK = "stock"
-    """Single stock: treated like a fund by the price layer."""
+    """Single share: in the optimised sleeve like a fund, priced on Yahoo and
+    looked through as itself."""
     CASH = "cash"
     """Cash balance declared as a position."""
     UNKNOWN = "unknown"

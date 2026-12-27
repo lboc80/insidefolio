@@ -12,7 +12,7 @@ Panels are built by combining direct and extended series with
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 
 import pandas as pd
 
@@ -48,7 +48,8 @@ class SeriesFetcher:
     Orchestration of one series fetch:
     1. Checks the :class:`~portfolio_xray.prices.cache.SeriesCache`.
     2. Tries sources in ``sources`` order (typically ``("justetf", "yahoo")``).
-       - For ``"justetf"``: only consulted if an ISIN is known (directly or via
+       - For ``"justetf"``: skipped for the ``yahoo_only`` tickers, else only
+         consulted if an ISIN is known (directly or via
          ``isin_by_ticker``).
        - For ``"yahoo"``: fetches via :class:`~portfolio_xray.prices.yahoo.YahooProvider`
          (with alternative listings if the primary symbol is empty) and cleans
@@ -69,6 +70,7 @@ class SeriesFetcher:
         justetf: PriceProvider | None = None,
         cache: SeriesCache | None = None,
         isin_by_ticker: Mapping[str, str] | None = None,
+        yahoo_only: Collection[str] = (),
         spike_threshold: float | None = 0.08,
         diagnostics: Diagnostics | None = None,
         to_eur: ToEur | None = None,
@@ -80,6 +82,8 @@ class SeriesFetcher:
         self.justetf = justetf
         self.cache = SeriesCache() if cache is None else cache
         self.isin_by_ticker = dict(isin_by_ticker) if isin_by_ticker is not None else {}
+        #: Tickers never asked to justETF (single shares: it lists funds).
+        self.yahoo_only = frozenset(yahoo_only)
         self.spike_threshold = spike_threshold
         self.diagnostics = Diagnostics() if diagnostics is None else diagnostics
         #: Requested ticker -> provenance label, e.g. "justETF" or "Yahoo (SWDA.MI)"
@@ -99,7 +103,7 @@ class SeriesFetcher:
         result: PriceSeries | None = None
 
         for src in self.sources:
-            if src == "justetf" and self.justetf is not None:
+            if src == "justetf" and self.justetf is not None and symbol not in self.yahoo_only:
                 isin = self.isin_by_ticker.get(symbol)
                 if isin is None and _ISIN_RE.match(symbol):
                     isin = symbol

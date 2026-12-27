@@ -6,6 +6,10 @@ here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs wi
 
 * ``ticker``: the configured one, else the OpenFIGI listing (a position that
   cannot be priced is left out, with a warning);
+* ``security_type``: what OpenFIGI says the instrument is. A single share
+  (common, preferred, ADR, REIT) also gets its other listings as
+  ``ticker_alternatives`` and none of the fund traits below: no fund facts,
+  no proxy, not cash-like;
 * ``label``: the name in the export;
 * ``cash_like``: a money-market name (``overnight``, ``money market``…) or
   investment focus in the fund facts, when a ``facts`` lookup is given;
@@ -39,7 +43,12 @@ from collections.abc import Callable
 from datetime import date
 from typing import Literal
 
-from portfolio_xray.config.models import AppConfig, BondConfig, InstrumentConfig
+from portfolio_xray.config.models import (
+    STOCK_SECURITY_TYPES,
+    AppConfig,
+    BondConfig,
+    InstrumentConfig,
+)
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.instruments.bonds import (
     ListedBond,
@@ -166,11 +175,26 @@ def complete_config(
                 )
                 skipped = True
             continue
+        security_type = resolver.security_types.get(p.isin)
+        others = resolver.alternatives.get(p.isin, [])
         if existing is not None:
-            instruments[p.isin] = existing.model_copy(update={"ticker": ticker})
+            update: dict[str, object] = {"ticker": ticker}
+            if existing.security_type is None and security_type is not None:
+                update["security_type"] = security_type
+            if not existing.ticker_alternatives and others:
+                update["ticker_alternatives"] = others
+            instruments[p.isin] = existing.model_copy(update=update)
             diagnostics.info(
                 "ticker_resolved", f"{p.isin}: ticker {ticker} (OpenFIGI)", isin=p.isin
             )
+        elif security_type in STOCK_SECURITY_TYPES:
+            instruments[p.isin] = InstrumentConfig(
+                ticker=ticker,
+                ticker_alternatives=others,
+                label=p.name,
+                security_type=security_type,
+            )
+            inferred.append(p)
         else:
             known = facts(p.isin) if facts is not None else None
             by_name = is_cash_like(p.name)
@@ -187,6 +211,7 @@ def complete_config(
                 name=known.name if known is not None and known.name else None,
                 proxy=None if choice is None else choice.proxy,
                 proxy_fallback=None if choice is None else choice.fallback,
+                security_type=security_type,
             )
             if by_facts:
                 cash_by_facts.add(p.isin)
@@ -204,6 +229,8 @@ def complete_config(
             current = instruments[p.isin]
             instruments[p.isin] = current.model_copy(update={"bounds": bounds})
             traits = []
+            if current.is_stock:
+                traits.append("single share")
             if current.cash_like:
                 traits.append(
                     "cash-like by fund facts" if p.isin in cash_by_facts else "cash-like by name"
@@ -216,14 +243,14 @@ def complete_config(
                 isin=p.isin,
             )
 
-    update: dict[str, object] = {}
+    changes: dict[str, object] = {}
     if instruments != config.instruments:
-        update["instruments"] = instruments
+        changes["instruments"] = instruments
     if new_bonds:
-        update["bonds"] = [*config.bonds, *new_bonds]
+        changes["bonds"] = [*config.bonds, *new_bonds]
     if skipped and not config.instruments:
-        update["portfolio"] = config.portfolio.model_copy(update={"unknown_isin": "warn"})
-    return config.model_copy(update=update) if update else config
+        changes["portfolio"] = config.portfolio.model_copy(update={"unknown_isin": "warn"})
+    return config.model_copy(update=changes) if changes else config
 
 
 def _note_proxy(p: Position, choice: ProxyChoice, diagnostics: Diagnostics) -> None:
