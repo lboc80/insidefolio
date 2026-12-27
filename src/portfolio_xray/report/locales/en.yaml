@@ -179,6 +179,7 @@ diagnostics:
   bounds_recomputed: "Without the positions left out the configured bounds cannot be met, so the current weight +- {delta} is used instead."
   fund_without_prices: "{isin} ({name}), EUR {value} ({share} of the portfolio): no usable price history for {ticker}, so it is left out. To include it, set another `ticker:`, `ticker_alternatives:` or a `proxy:` under `instruments:`."
   fund_without_fx_history: "{isin} ({name}), EUR {value} ({share} of the portfolio): the prices of {ticker} are in {currency} and the exchange rate covers only {days} days of them ({needed} are needed), so it is left out. To include it, set a listing in another currency (`ticker:`) or a `proxy:` under `instruments:`."
+  ticker_ambiguous: "{key} could mean more than one position ({candidates}), so the views, the benchmark and the scenarios that use it are not applied. Write the whole ticker or the ISIN."
   bl_view_not_held: "Black-Litterman view ignored: {asset} is not among the positions analysed."
   bl_benchmark_not_held: "The benchmark of the Black-Litterman prior, {benchmark}, is not among the positions analysed: the prior starts from the current weights instead."
   bond_valued_at_cost: "{name} ({isin}): valued at its average cost, EUR {value}; a bond has no market price here, so its real value may differ."

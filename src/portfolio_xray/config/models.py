@@ -574,16 +574,19 @@ class AppConfig(_Model):
     def resolve_key(self, key: str) -> str | None:
         """Accept an ISIN, a ticker or a ticker without exchange suffix and
         return the ISIN, or ``None`` when unknown."""
+        return next(iter(self.isins_of(key)), None)
+
+    def isins_of(self, key: str) -> list[str]:
+        """Every configured ISIN ``key`` may stand for: itself when it is one,
+        else those with that ticker, else those whose ticker is ``key`` without
+        the exchange suffix. More than one when they share the ticker, as an
+        entry left from a former ISIN does, or its bare form."""
         if key in self.instruments:
-            return key
-        isin = self.isin_of(key)
-        if isin:
-            return isin
-        upper = key.upper()
-        for i, c in self.instruments.items():
-            if c.ticker and c.ticker.split(".")[0].upper() == upper:
-                return i
-        return None
+            return [key]
+        tickers = {i: c.ticker for i, c in self.instruments.items() if c.ticker}
+        exact = [i for i, ticker in tickers.items() if ticker == key]
+        bare = key.upper()
+        return exact or [i for i, t in tickers.items() if t.split(".")[0].upper() == bare]
 
     @model_validator(mode="after")
     def _no_bond_instrument_clash(self) -> AppConfig:

@@ -43,6 +43,7 @@ _UP_FRONT = (
     "security_type_unknown",
     "scale_jump_kept",
     "scale_errors_fixed",
+    "ticker_ambiguous",
     "bl_view_not_held",
     "bl_benchmark_not_held",
 )

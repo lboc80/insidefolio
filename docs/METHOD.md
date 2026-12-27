@@ -126,7 +126,9 @@ and the start the history would have without it. When several positions are
 young, each step says which others would have to go too. It appears in the risk section and in the conclusions,
 and the conclusions say on how many months their figures rest. Positions that
 share fewer than 30 days of prices cannot be measured together: the run stops and
-names the two whose dates do not meet.
+names the two whose dates do not meet, or the one with a gap in its prices. The
+days are counted in the panel the optimisations use: weekdays only, with a last
+price held for at most 5 days.
 
 ## 5. One risk-free rate
 

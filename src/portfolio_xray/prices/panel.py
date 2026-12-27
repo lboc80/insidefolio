@@ -49,6 +49,7 @@ __all__ = [
     "ToEur",
     "download_panel",
     "estimation_panel",
+    "filled_panel",
     "history_starts",
     "model_panel",
     "short_histories",
@@ -293,6 +294,21 @@ def download_panel(
     return pd.DataFrame(series).sort_index() if series else pd.DataFrame()
 
 
+def filled_panel(
+    panel: pd.DataFrame, *, years: int | None = None, ffill_limit: int = FILL_DAYS
+) -> pd.DataFrame:
+    """The weekdays of ``panel``, of its last ``years`` when given, with each
+    price held for up to ``ffill_limit`` days. The rows without a missing price
+    are those of :func:`model_panel`; here there may be none."""
+    px = panel.sort_index()
+    # justETF can repeat the NAV on Saturdays and Sundays: weekdays only (v4.10).
+    px = px.loc[pd.DatetimeIndex(px.index).day_of_week < 5]
+    if years is not None and len(px):
+        px = px[px.index >= px.index[-1] - pd.DateOffset(years=years)]
+    # only forward, for exchange holidays
+    return px.ffill(limit=ffill_limit)
+
+
 def model_panel(
     panel_or_tickers: pd.DataFrame | Sequence[str],
     *,
@@ -354,19 +370,11 @@ def model_panel(
             raise RuntimeError(f"Missing price series for: {missing}")
         px = px[list(tickers)]
 
-    px = px.sort_index()
-    # justETF can repeat the NAV on Saturdays and Sundays: weekdays only (v4.10).
-    px = px.loc[pd.DatetimeIndex(px.index).day_of_week < 5]
+    px = filled_panel(px, years=years, ffill_limit=ffill_limit)
     if len(px) == 0:
         raise RuntimeError("Empty price panel")
 
-    if years is not None:
-        cutoff = px.index[-1] - pd.DateOffset(years=years)
-        px = px[px.index >= cutoff]
-
-    # ffill only forward for exchange holidays, then drop dates where any asset is missing
-    px = px.ffill(limit=ffill_limit).dropna()
-
+    px = px.dropna()  # the dates where any asset is missing
     if len(px) == 0:
         raise RuntimeError("No common dates across all tickers in the specified window")
 

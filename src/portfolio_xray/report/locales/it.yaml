@@ -247,6 +247,7 @@ diagnostics:
   bounds_recomputed: "Senza i titoli esclusi i limiti configurati non si possono rispettare, quindi si usa il peso attuale +- {delta}."
   fund_without_prices: "{isin} ({name}), EUR {value} ({share} del portafoglio): nessuno storico dei prezzi utilizzabile per {ticker}, quindi è esclusa. Per includerla indica sotto `instruments:` un altro `ticker:`, un `ticker_alternatives:` o un `proxy:`."
   fund_without_fx_history: "{isin} ({name}), EUR {value} ({share} del portafoglio): i prezzi di {ticker} sono in {currency} e il cambio ne copre solo {days} giorni (ne servono {needed}), quindi è esclusa. Per includerla indica sotto `instruments:` una quotazione in un'altra valuta (`ticker:`) o un `proxy:`."
+  ticker_ambiguous: "{key} può indicare più di una posizione ({candidates}), quindi le viste, il benchmark e gli scenari che la usano non si applicano. Scrivi il ticker intero o l'ISIN."
   bl_view_not_held: "Vista Black-Litterman ignorata: {asset} non è tra le posizioni analizzate."
   bl_benchmark_not_held: "Il benchmark del prior di Black-Litterman, {benchmark}, non è tra le posizioni analizzate: il prior parte quindi dai pesi attuali."
   bond_valued_at_cost: "{name} ({isin}): valutata al prezzo medio di carico, EUR {value}; per le obbligazioni qui non c'è un prezzo di mercato, quindi il valore reale può essere diverso."
