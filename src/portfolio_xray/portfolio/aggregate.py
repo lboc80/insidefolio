@@ -8,7 +8,7 @@ its marked-to-market value). They are pure: no printing, no network.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from portfolio_xray.config.models import AppConfig
 from portfolio_xray.diagnostics import Diagnostics
@@ -20,6 +20,7 @@ __all__ = [
     "bond_values",
     "classify",
     "derive_bounds",
+    "feasible",
     "fund_values",
     "fund_weights",
     "mark_to_market",
@@ -27,7 +28,7 @@ __all__ = [
 
 MARKET_PRICE_TOLERANCE = 0.15
 """A market price further than this from the broker price is distrusted
-(other listing, other scale) and the broker price is used instead."""
+(other listing, other scale) and the position keeps the value in the file."""
 
 
 class UnknownInstrumentError(ValueError):
@@ -145,6 +146,12 @@ def derive_bounds(
     return out
 
 
+def feasible(bounds: Iterable[tuple[float, float]]) -> bool:
+    """Whether some allocation of 100 % satisfies ``bounds``."""
+    pairs = list(bounds)
+    return sum(lo for lo, _ in pairs) <= 1.0 + 1e-9 and sum(hi for _, hi in pairs) >= 1.0 - 1e-9
+
+
 def mark_to_market(
     portfolio: Portfolio,
     last_prices: Mapping[str, float | None],
@@ -157,8 +164,9 @@ def mark_to_market(
     another currency than the euro, whose price the file gives in that
     currency): a missing or non-positive market price,
     or one further than :data:`MARKET_PRICE_TOLERANCE` from it (another
-    listing, another scale), falls back to the broker price. Values are
-    rounded to cents.
+    listing, another scale), leaves the position at ``value``, the amount every
+    other analysis uses, rather than at a quantity times a rounded price (used
+    only for a line without a value). Values are rounded to cents.
     """
     diagnostics = Diagnostics() if diagnostics is None else diagnostics
     price_sources = price_sources or {}
@@ -170,24 +178,25 @@ def mark_to_market(
         broker_price = (p.price or implied) if p.currency == "EUR" else implied
         market = last_prices.get(p.isin)
         source = price_sources.get(p.isin, "market")
+        kept = p.value if p.value > 0 else p.quantity * broker_price
         if market is None or market <= 0:
             diagnostics.warn(
                 "market_price_missing",
-                f"{p.isin}: market price not available, using broker price {broker_price:.4f}",
+                f"{p.isin}: market price not available, value kept at EUR {kept:,.2f}",
                 isin=p.isin,
             )
-            price = broker_price
+            value = kept
         elif broker_price > 0 and abs(market / broker_price - 1) > MARKET_PRICE_TOLERANCE:
             diagnostics.warn(
                 "market_price_distrusted",
                 f"{p.isin}: {source} {market:.4f} vs broker {broker_price:.4f}"
-                f" (>{MARKET_PRICE_TOLERANCE:.0%}), using broker price",
+                f" (>{MARKET_PRICE_TOLERANCE:.0%}), value kept at EUR {kept:,.2f}",
                 isin=p.isin,
                 market=market,
                 broker=broker_price,
             )
-            price = broker_price
+            value = kept
         else:
-            price = market
-        out[p.isin] = round(p.quantity * float(price), 2)
+            value = p.quantity * float(market)
+        out[p.isin] = round(value, 2)
     return out

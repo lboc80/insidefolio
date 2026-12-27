@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
+from typing import Protocol
 
 import pandas as pd
 
@@ -24,10 +25,21 @@ from portfolio_xray.prices.cache import SeriesCache
 from portfolio_xray.prices.cleaning import fix_scale_errors, remove_transient_spikes
 from portfolio_xray.prices.splice import build_extended_panel
 
-ToEur = Callable[[PriceSeries, Interval], pd.Series]
-"""``to_eur(found, interval)`` → the series of ``found`` converted to EUR."""
+
+class ToEur(Protocol):
+    """``to_eur(found, interval)`` → the series of ``found`` converted to EUR.
+
+    A series that cannot be converted comes back as quoted, good for returns
+    only; with ``strict`` it is ``None``, because its level is not in euro.
+    """
+
+    def __call__(
+        self, found: PriceSeries, interval: Interval, *, strict: bool = False
+    ) -> pd.Series | None: ...
+
 
 __all__ = [
+    "FILL_DAYS",
     "MIN_GAIN_MONTHS",
     "MIN_GAIN_RATIO",
     "WEEKS_PER_YEAR",
@@ -49,6 +61,9 @@ of different years annualise alike (a calendar year has 52 or 53 ISO weeks,
 
 DAYS_PER_MONTH = 30.44
 
+FILL_DAYS = 5
+"""How many days a last price holds in the panel, for the holidays of its exchange."""
+
 MIN_GAIN_MONTHS = 12
 """A position cuts the common history when, without it, the history would be
 at least this many months longer..."""
@@ -63,16 +78,19 @@ class SeriesFetcher:
 
     Orchestration of one series fetch:
     1. Checks the :class:`~portfolio_xray.prices.cache.SeriesCache`.
-    2. Tries sources in ``sources`` order (typically ``("justetf", "yahoo")``).
-       - For ``"justetf"``: skipped for the ``yahoo_only`` tickers, else only
-         consulted if an ISIN is known (directly or via
-         ``isin_by_ticker``).
+    2. Tries sources in ``sources`` order (typically ``("justetf", "yahoo")``);
+       the ``yahoo_only`` tickers and the exchange rates (``EURGBP=X``) are
+       asked to Yahoo alone, whether or not ``sources`` lists it.
+       - For ``"justetf"``: only consulted if an ISIN is known (directly or
+         via ``isin_by_ticker``).
        - For ``"yahoo"``: fetches via :class:`~portfolio_xray.prices.yahoo.YahooProvider`
          (with alternative listings if the primary symbol is empty) and cleans
          transient spikes if ``interval == "1d"`` and a dot is present in the
          symbol. A single stock (``stocks``) keeps its spikes, which can be real
          (a crash day that rebounds): only its scale errors are repaired.
-    3. Memoises results and failures in cache.
+    3. Memoises results and failures in cache; a stock's series is cached as
+       served and rescaled when read, so a cache kept on disk gives the same
+       prices and the same warnings as a fresh fetch.
     4. Records provenance in :attr:`price_source_by_ticker` and
        :attr:`yahoo_symbol_used`.
 
@@ -101,7 +119,7 @@ class SeriesFetcher:
         self.justetf = justetf
         self.cache = SeriesCache() if cache is None else cache
         self.isin_by_ticker = dict(isin_by_ticker) if isin_by_ticker is not None else {}
-        #: Tickers never asked to justETF (single stocks: it lists funds).
+        #: Tickers asked to Yahoo alone (single stocks: justETF lists funds).
         self.yahoo_only = frozenset(yahoo_only)
         #: Single stocks: never cleaned of spikes, only of scale errors.
         self.stocks = frozenset(stocks)
@@ -111,20 +129,32 @@ class SeriesFetcher:
         self.price_source_by_ticker: dict[str, str] = {}
         #: Requested ticker -> alternative Yahoo symbol actually used
         self.yahoo_symbol_used: dict[str, str] = {}
+        #: Yahoo symbol of a stock -> what its daily prices are multiplied by
+        #: (``None``: nothing to repair).
+        self._scale: dict[str, pd.Series | None] = {}
 
     def fetch(
         self, symbol: str, period: Period = "max", interval: Interval = "1d"
     ) -> PriceSeries | None:
         """Fetch the :class:`PriceSeries` for ``symbol``, consulting the cache
         and trying configured sources in order."""
+        found = self._served(symbol, period, interval)
+        if found is None or symbol not in self.stocks:
+            return found
+        return replace(found, series=self._on_scale(found, symbol, interval))
+
+    def _served(self, symbol: str, period: Period, interval: Interval) -> PriceSeries | None:
+        """The series from the cache or the sources, a stock's not yet rescaled."""
         key = (symbol, period, interval)
         if self.cache.contains(key):
             return self.cache.get(key)
 
         result: PriceSeries | None = None
 
-        for src in self.sources:
-            if src == "justetf" and self.justetf is not None and symbol not in self.yahoo_only:
+        # stocks and exchange rates are on Yahoo, whatever the sources of the ETFs
+        only_yahoo = symbol in self.yahoo_only or symbol.endswith("=X")
+        for src in ("yahoo",) if only_yahoo else self.sources:
+            if src == "justetf" and self.justetf is not None:
                 isin = self.isin_by_ticker.get(symbol)
                 if isin is None and _ISIN_RE.match(symbol):
                     isin = symbol
@@ -152,9 +182,12 @@ class SeriesFetcher:
                         self.yahoo_symbol_used[symbol] = ps.resolved_symbol
 
                     series = ps.series
-                    if symbol in self.stocks:
-                        series = fix_scale_errors(series, label=used, diagnostics=self.diagnostics)
-                    elif interval == "1d" and "." in used and self.spike_threshold is not None:
+                    if (
+                        symbol not in self.stocks
+                        and interval == "1d"
+                        and "." in used
+                        and self.spike_threshold is not None
+                    ):
                         series = remove_transient_spikes(
                             series,
                             label=used,
@@ -174,6 +207,33 @@ class SeriesFetcher:
         self.cache.put(key, result)
         return result
 
+    def _on_scale(self, found: PriceSeries, symbol: str, interval: Interval) -> pd.Series:
+        """The series of a stock without its scale errors.
+
+        The whole daily history decides, once, and every bar follows it by
+        date: a collapse of several days looks like one jump in a weekly bar.
+        """
+        series, used = found.series, found.resolved_symbol or found.symbol
+        if used not in self._scale:
+            self._scale[used] = None
+            whole = self._served(symbol, "max", "1d")
+            if whole is not None and (whole.resolved_symbol or whole.symbol) == used:
+                fixed = fix_scale_errors(whole.series, label=used, diagnostics=self.diagnostics)
+                if fixed is not whole.series:
+                    self._scale[used] = (fixed / whole.series).fillna(1.0)  # 0 / 0
+        scale = self._scale[used]
+        if scale is None:
+            return series
+        # a bar is labelled with its first day and holds the close of its last
+        last_day = pd.DatetimeIndex(series.index)
+        if interval == "1wk":
+            last_day = last_day + pd.Timedelta(days=6)
+        elif interval == "1mo":
+            last_day = last_day + pd.offsets.MonthEnd(1)
+        at = pd.DatetimeIndex(scale.index).searchsorted(last_day, side="right") - 1
+        factors = scale.to_numpy(dtype=float)[at.clip(min=0)]
+        return pd.Series(series.to_numpy() * factors, index=series.index, name=series.name)
+
     def get(
         self, symbol: str, period: Period = "max", interval: Interval = "1d"
     ) -> pd.Series | None:
@@ -182,7 +242,12 @@ class SeriesFetcher:
         return None if ps is None else ps.series.copy()
 
     def get_eur(
-        self, symbol: str, period: Period = "max", interval: Interval = "1d"
+        self,
+        symbol: str,
+        period: Period = "max",
+        interval: Interval = "1d",
+        *,
+        strict: bool = False,
     ) -> pd.Series | None:
         """The close-price series for ``symbol`` in euro.
 
@@ -190,12 +255,16 @@ class SeriesFetcher:
         series as served (see :func:`portfolio_xray.prices.fx.series_currency`),
         so a justETF series stays as it is and a Yahoo alternative listing
         counts in its own currency. The cache keeps the series as fetched.
+        Without a rate the series stays as quoted, which its returns can bear;
+        a price used as an amount needs ``strict``: then it is ``None``.
         """
         ps = self.fetch(symbol, period=period, interval=interval)
         if ps is None:
             return None
         if self.to_eur is None or len(ps.series) == 0:
             return ps.series.copy()
+        if strict:
+            return self.to_eur(ps, interval, strict=True)
         return self.to_eur(ps, interval)
 
     def __call__(
@@ -234,7 +303,7 @@ def model_panel(
     fallbacks: Mapping[str, str | None] | None = None,
     min_months_direct: int = 24,
     use_extension: bool = True,
-    ffill_limit: int = 5,
+    ffill_limit: int = FILL_DAYS,
     diagnostics: Diagnostics | None = None,
 ) -> pd.DataFrame:
     """Build or prepare the daily model price panel.
@@ -346,11 +415,13 @@ class ShortHistory:
 
     ticker: str
     start: pd.Timestamp
-    """Its first price: the common history cannot start earlier."""
+    """Its own first price, not the start of the common history: that is the
+    latest of all."""
     start_without: pd.Timestamp
     """Where the common history would start without it and without ``together``."""
     together: tuple[str, ...]
-    """The other positions that start no earlier and have to go with it."""
+    """The other positions that have to go with it: those that start later, and
+    those of its own group, which may start a little earlier."""
 
 
 def history_starts(panel: pd.DataFrame) -> dict[str, pd.Timestamp]:

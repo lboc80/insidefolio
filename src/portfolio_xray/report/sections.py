@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from portfolio_xray.config.draft import left_out
 from portfolio_xray.config.models import AppConfig
 from portfolio_xray.diagnostics import Diagnostic, Diagnostics
 from portfolio_xray.lookthrough.aggregate import by_country, by_sector, match_group
@@ -629,6 +630,8 @@ def currency(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     rows = [[k, _num(v, 0), _pct(v / a.total_value)] for k, v in ordered]
     rows.append([t("common.total"), _num(mapped, 0), _pct(mapped / a.total_value)])
     metrics = a.currency_metrics
+    # the rates of a line left out are said with the reason it is
+    out = {d.context.get("ticker") for d in left_out(a.diagnostics)} - {None}
     blocks: list[Block] = [
         table(
             [t(p + "currency"), _right(t("common.value_eur")), _right(t(p + "share"))],
@@ -644,7 +647,14 @@ def currency(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
             )
         ),
         Callout(t(p + "note"), "info"),
-        *_callouts(t, [d for d in a.diagnostics if d.code in _CURRENCY_NOTES]),
+        *_callouts(
+            t,
+            [
+                d
+                for d in a.diagnostics
+                if d.code in _CURRENCY_NOTES and d.context.get("ticker") not in out
+            ],
+        ),
         charts.currency_bars(exposure, a.total_value, t),
     ]
     return _section("currency", t, blocks)
@@ -660,9 +670,11 @@ _CURRENCY_NOTES = (
     "currency_assumed_quote",
     "currency_unknown_quote",
     "fx_unsupported_currency",
+    "fx_missing",
     "fx_rate_missing",
     "fx_history_truncated",
     "fx_unknown_currency",
+    "market_price_not_converted",
 )
 
 

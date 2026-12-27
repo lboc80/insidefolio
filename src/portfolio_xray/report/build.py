@@ -34,7 +34,18 @@ SECTIONS: dict[str, SectionBuilder] = {
 
 CONCLUSIONS = "conclusions"
 
-_UP_FRONT = ("bounds_recomputed", "proxy_by_index", "proxy_by_focus", "security_type_unknown")
+_VALUED_AT_COST = ("fund_valued_at_cost", "fund_valued_at_cost_fx")
+_UP_FRONT = (
+    *_VALUED_AT_COST,
+    "bounds_recomputed",
+    "proxy_by_index",
+    "proxy_by_focus",
+    "security_type_unknown",
+    "scale_jump_kept",
+    "scale_errors_fixed",
+    "bl_view_not_held",
+    "bl_benchmark_not_held",
+)
 """Diagnostics said at the start of the report, after the lines left out."""
 
 
@@ -93,7 +104,12 @@ def build_document(
         facts += (t("document.left_out", value=f"{value:,.0f}", share=f"{share:.1%}"),)
     # Said up front, in whichever section comes first.
     notes = left_out(analysis.diagnostics)
-    notes += [d for d in analysis.diagnostics if d.code in _UP_FRONT]
+    out = {d.context["isin"] for d in notes}  # what a line left out is worth is said there
+    notes += [
+        d
+        for d in analysis.diagnostics
+        if d.code in _UP_FRONT and not (d.code in _VALUED_AT_COST and d.context["isin"] in out)
+    ]
     if notes:
         callouts = tuple(Callout(t.diagnostic(d), "warning") for d in notes)
         built = (replace(built[0], blocks=callouts + built[0].blocks), *built[1:])

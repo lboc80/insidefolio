@@ -116,12 +116,17 @@ the fund would have done. Pick a proxy that tracks the same market.
 history starts at the latest first price, after any proxy extension. A stock
 listed three months ago, even at 1 % of the portfolio, leaves three months for
 the covariance, the drawdown and the rolling windows of the whole portfolio.
-No price is invented and no position is left out. Instead the run warns when
+No price is invented and no position with a history of its own (at least 30 daily
+prices in euro, proxy included) is left out. Instead the run warns when
 one position, or a few that start within a year of each other, cut the history
 by at least 12 months and to less than two thirds of what it would otherwise
-be. The warning names the position, its weight, its first price and the start
-the others would give. It appears in the risk section and in the conclusions,
-and the conclusions say on how many months their figures rest.
+be. The warning names the position, its weight, its first price, the start of
+the common history (that of the latest position, so not always the same date)
+and the start the history would have without it. When several positions are
+young, each step says which others would have to go too. It appears in the risk section and in the conclusions,
+and the conclusions say on how many months their figures rest. Positions that
+share fewer than 30 days of prices cannot be measured together: the run stops and
+names the two whose dates do not meet.
 
 ## 5. One risk-free rate
 
@@ -138,8 +143,10 @@ choose; there is no live feed.
 The prior is the market-implied return (reverse optimisation with risk
 aversion `delta`, 2.5 by default): either from your current weights
 (`prior: portfolio`) or from a benchmark fund standing in for the market
-(`prior: capm`). Your views, absolute ("fund A returns 8 %") or relative ("A
-beats B by 2 %"), are blended in with a confidence between 0 and 1.
+(`prior: capm`; when that fund is not held the prior starts from the current
+weights, with a warning). Your views, absolute ("fund A returns 8 %") or relative ("A
+beats B by 2 %"), are blended in with a confidence between 0 and 1. A view on a
+fund that is not held is ignored, with a warning.
 
 The uncertainty of each view is the matrix Omega. Two methods are available
 (`omega_method`):
@@ -169,7 +176,11 @@ Mean-variance and Black-Litterman optimise for the maximum Sharpe ratio,
 falling back to minimum volatility when the max-Sharpe solve fails; a
 diagnostic says when that happened. Per-fund bounds come from `bounds_mode`
 (default `fixed`: a band of +/- 5 points, `bounds_delta`, around the current
-weight). The tax-aware variant spreads the capital-gains tax paid on a sale over
+weight). In `fixed` mode the bounds in use (configured and inferred ones, for the
+positions analysed, with the money market held at its weight) must leave room
+for an allocation of 100 %: otherwise the run stops before the optimisers and
+lists them. Loading the file only warns about bounds that could not all be met
+together, as it does not know which positions are held. The tax-aware variant spreads the capital-gains tax paid on a sale over
 `mv_cost_horizon_years` (10) so that a sale has to earn back its cost.
 
 ## 8. Look-through and the overlap rule
@@ -217,8 +228,26 @@ the same letters on another exchange may be another company.
 
 A fund's daily prices lose any jump beyond a threshold that reverts within five
 days, as that is bad data in a fund. A stock's prices keep theirs, because a
-crash day that rebounds can be real. Only a stretch quoted a hundred times off
-(pounds for pence) is put back on the scale of the rest of its history.
+crash day that rebounds can be real. Only a price quoted a hundred times off
+(pounds for pence) is put back on scale, and only when the rescaled prices join
+the others. "A hundred" is meant within the noise of the series, the same
+threshold used for the funds' jumps:
+
+- the price jumps by a hundred and later jumps back by a hundred: the stretch
+  between is rescaled. When a jump could belong to two stretches the shorter is
+  the error, so a real collapse followed by one wrong day stays a collapse;
+- it jumps up by a hundred once and nothing else is out of place: the earlier
+  prices are rescaled, as no stock gains that much in a day (the unit changed, or
+  a reverse split was not adjusted).
+
+Any other move beyond 33 times in a day is kept as quoted. That includes a fall
+of exactly 99 %, in any currency: a price declared in pence does not prove that
+the fall is an error. The last price is therefore always the quoted one. The
+report warns about every repair and every jump kept, because some cannot be told
+apart: a London stock whose last days came in pounds looks like a collapse until
+the prices go back, and an error that starts or ends on a day of a large real
+move is not repaired. The daily prices decide, and the weekly and monthly ones
+follow them.
 
 **Overlap** between two funds answers "how much of these two is the same
 thing, in euro". For every company held by both, the common part is the
@@ -296,17 +325,28 @@ the stress replay, the betas, the Monte Carlo or the mark-to-market see it:
   (pence) are divided by 100 and then converted as pounds. A day with no rate
   takes the last earlier one; the days before the first rate Yahoo has are
   dropped, never filled with a later rate, and the report says from when the
-  series starts. When the rate is missing altogether the series stays in its
-  currency, with a warning;
+  series starts. A rate that is zero, negative or not a number, from the ECB
+  or Yahoo, counts as no rate for that day. When too few days are left (fewer
+  than 30, after any proxy extension) the position is left out, with the reason. When the rate is missing altogether, for the dollar as for the
+  others, the series stays in its currency, with a warning;
 - a series whose currency is not known (an exchange not in the table, a London
   listing Yahoo says nothing about) is not converted either, with a warning:
   set its currency in `sources.ticker_currency_overrides`.
 
-The disk cache keeps the currency with each series. A Yahoo entry written by an
-earlier version, whose currency was guessed from the suffix, is fetched again.
+A series left in its currency still gives returns, which only miss the exchange
+rate. Its last price is not an amount in euro, so it never updates the value of
+a position: that stays the one in the file (or the average cost, for a position
+typed without a value), and the report says so. The value itself is kept, not
+the quantity times the file's price, which may be rounded: every section uses
+the same amount.
+
+The disk cache keeps the currency with each series, and a stock's prices as
+served, repaired when they are read. A Yahoo entry written by an earlier version
+is fetched again.
 
 `model.proxies_in_eur: false` turns the whole conversion off: every series is
-then used as quoted, as the legacy script did for the funds' own series.
+then used as quoted, as the legacy script did for the funds' own series. The
+last price that updates the value of a position is converted all the same.
 
 Regressing a euro fund on a dollar market reads the exchange rate as part of
 the fund's return: the euro tends to rise against the dollar when markets do,

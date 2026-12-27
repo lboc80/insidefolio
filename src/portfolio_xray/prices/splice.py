@@ -99,8 +99,8 @@ def extend_with_proxy(
         return (direct, DIRECT) if direct_ok else (None, None)
     proxy_eur = proxy_series
 
-    # Case 3: no usable direct history -> proxy only.
-    if direct is None or not direct_ok:
+    # Case 3: no usable direct history (one price has no return) -> proxy only.
+    if direct is None or len(direct) < 2:
         return proxy_eur, f"proxy:{proxy_name}"
 
     # Case 4: splice. Proxy returns before the first direct return + direct.

@@ -124,24 +124,14 @@ def test_currency_map_normalisation() -> None:
 def test_missing_bounds_and_infeasible_bounds() -> None:
     with pytest.raises(ConfigError, match="missing bounds"):
         load_config_dict({"instruments": {"IE00B4L5Y983": {"ticker": "EUNL.DE"}}})
-    with pytest.raises(ConfigError, match="infeasible"):
-        load_config_dict(
-            {
-                "instruments": {
-                    "IE00B4L5Y983": {"bounds": [0.6, 0.7]},
-                    "LU0290358497": {"bounds": [0.5, 0.6]},
-                }
-            }
+    # a warning: which of them are held is known only with the portfolio, and the
+    # analysis then refuses the bounds in use if no allocation can meet them
+    for first, second in (([0.6, 0.7], [0.5, 0.6]), ([0.0, 0.4], [0.0, 0.5])):
+        loaded = load_config_dict(
+            {"instruments": {"IE00B4L5Y983": {"bounds": first}, "LU0290358497": {"bounds": second}}}
         )
-    with pytest.raises(ConfigError, match="infeasible"):
-        load_config_dict(
-            {
-                "instruments": {
-                    "IE00B4L5Y983": {"bounds": [0.0, 0.4]},
-                    "LU0290358497": {"bounds": [0.0, 0.5]},
-                }
-            }
-        )
+        [note] = [d for d in loaded.diagnostics if d.code == "bounds_infeasible"]
+        assert note.severity == "warning" and "infeasible" in note.message
     ok = load_config_dict(
         {
             "model": {"bounds_mode": "weight_pm_5"},

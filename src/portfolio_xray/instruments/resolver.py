@@ -24,6 +24,10 @@ US exchange, then in the order of the preferred exchanges; a fund only in that
 order. A cache entry written before the type was kept (a bare ticker) is
 asked again; if OpenFIGI does not answer, the cached ticker is used.
 
+A ``security_type`` in the configuration decides, before the listing is
+chosen, whether an ISIN follows the rules of stocks or of funds. An entry
+cached under the other rules is asked again in the same way.
+
 The optional OpenFIGI API key is read from the environment variable named by
 ``sources.openfigi.api_key_env``; it is sent as a request header and never
 stored, logged or written to disk. Problems are recorded in a
@@ -60,6 +64,7 @@ __all__ = [
     "OPENFIGI_MAPPING_URL",
     "IsinResolver",
     "overrides_from_config",
+    "types_from_config",
 ]
 
 OPENFIGI_MAPPING_URL = "https://api.openfigi.com/v3/mapping"
@@ -108,6 +113,15 @@ def overrides_from_config(app_config: AppConfig) -> dict[str, str]:
     }
 
 
+def types_from_config(app_config: AppConfig) -> dict[str, SecurityType]:
+    """ISIN → security type for every instrument with an explicit ``security_type``."""
+    return {
+        isin: instrument.security_type
+        for isin, instrument in app_config.instruments.items()
+        if instrument.security_type is not None
+    }
+
+
 class IsinResolver:
     """Resolve ISINs to Yahoo-style tickers (overrides → cache → OpenFIGI)."""
 
@@ -120,8 +134,10 @@ class IsinResolver:
         preferred_exchanges: Sequence[str] = DEFAULT_PREFERRED_EXCHANGES,
         environ: Mapping[str, str] | None = None,
         post: Callable[..., requests.Response] | None = None,
+        types: Mapping[str, SecurityType] | None = None,
     ) -> None:
         self._config = config
+        self._types: dict[str, SecurityType] = dict(types or {})
         self._overrides: dict[str, str] = dict(overrides or {})
         if cache_file is not None:
             self._cache_file: Path | None = cache_file
@@ -138,8 +154,9 @@ class IsinResolver:
         self.bonds: dict[str, str] = {}
         """ISIN → OpenFIGI description of the ISINs found to be bonds."""
         self.security_types: dict[str, SecurityType | None] = {}
-        """ISIN → security type of the ISINs resolved from the cache or
-        OpenFIGI (``None`` when OpenFIGI does not say it with certainty)."""
+        """ISIN → security type OpenFIGI gives the ISINs resolved from the
+        cache or by it (``None`` when it does not say it with certainty);
+        a configured type is not repeated here."""
         self.alternatives: dict[str, list[str]] = {}
         """ISIN → other Yahoo listings of a stock, best first."""
         self.unknown_types: dict[str, list[str]] = {}
@@ -163,6 +180,7 @@ class IsinResolver:
         pending: list[str] = []
         queued: set[str] = set()
         untyped: dict[str, str] = {}
+        other_rules: set[str] = set()
         for isin in isins:
             if isin in result or isin in queued:
                 continue
@@ -176,13 +194,19 @@ class IsinResolver:
                 result[isin] = None
                 continue
             if isinstance(cached, dict):
-                result[isin] = cached["ticker"]
                 self.security_types[isin] = cached.get("type")
-                if cached.get("alternatives"):
-                    self.alternatives[isin] = list(cached["alternatives"])
                 if cached.get("openfigi_types"):
                     self.unknown_types[isin] = list(cached["openfigi_types"])
-                continue
+                stock = self._is_stock(isin, cached.get("type"))
+                chosen_as = cached.get("configured_type") or cached.get("type")
+                same_rules = stock == (chosen_as in STOCK_SECURITY_TYPES)
+                if stock and same_rules and cached.get("alternatives"):
+                    self.alternatives[isin] = list(cached["alternatives"])
+                if same_rules or not self._config.enabled:
+                    result[isin] = cached["ticker"]
+                    continue
+                other_rules.add(isin)
+                cached = cached["ticker"]
             if not self._config.enabled:
                 result[isin] = cached
                 if cached is None:
@@ -194,6 +218,8 @@ class IsinResolver:
                 continue
             if cached is not None:
                 untyped[isin] = cached
+                if isin in self._types:
+                    other_rules.add(isin)  # which rules chose it is not known
             pending.append(isin)
             queued.add(isin)
 
@@ -207,9 +233,10 @@ class IsinResolver:
                 for isin in chunk:
                     ticker = answers.get(isin)
                     if ticker is None and isin in untyped:
-                        # the ticker cached before the type was kept still stands
+                        # the ticker cached before the type was kept, or under
+                        # other rules, still stands
                         ticker = untyped[isin]
-                        if not answered:
+                        if not answered or isin in other_rules:
                             result[isin] = ticker
                             continue
                     result[isin] = ticker
@@ -224,11 +251,18 @@ class IsinResolver:
     def _entry(self, isin: str, ticker: str) -> dict[str, Any]:
         """The cache entry of a resolved ISIN."""
         entry: dict[str, Any] = {"ticker": ticker, "type": self.security_types.get(isin)}
+        if isin in self._types:
+            entry["configured_type"] = self._types[isin]
         if self.alternatives.get(isin):
             entry["alternatives"] = self.alternatives[isin]
         if self.unknown_types.get(isin):
             entry["openfigi_types"] = self.unknown_types[isin]
         return entry
+
+    def _is_stock(self, isin: str, openfigi_type: SecurityType | None) -> bool:
+        """Whether ``isin`` follows the rules of stocks: the configured type
+        decides, else the one OpenFIGI gives."""
+        return self._types.get(isin, openfigi_type) in STOCK_SECURITY_TYPES
 
     def search_government_bonds(self, issuer: str, first: date, last: date) -> list[str]:
         """Descriptions of ``issuer``'s government bonds maturing in the window."""
@@ -332,7 +366,7 @@ class IsinResolver:
 
         kinds = _types_seen(data)
         security_type = _SECURITY_TYPES.get(kinds[0]) if len(kinds) == 1 else None
-        stock = security_type in STOCK_SECURITY_TYPES
+        stock = self._is_stock(isin, security_type)
         rank = self._stock_rank(isin) if stock else self._rank
         seen: list[str] = []
         candidates: list[tuple[int, int, str]] = []
@@ -367,6 +401,7 @@ class IsinResolver:
         ordered = [ticker for _, _, ticker in sorted(candidates)]
         best = ordered[0]
         self.security_types[isin] = security_type
+        self.unknown_types.pop(isin, None)
         if security_type is None and kinds:
             self.unknown_types[isin] = kinds
         if stock:
@@ -459,8 +494,8 @@ def _readable_entry(value: object) -> bool:
         return bool(value)
     if not isinstance(value, dict) or not isinstance(value.get("ticker"), str):
         return False
-    kind = value.get("type")
-    if kind is not None and kind not in _SECURITY_TYPES.values():
+    kinds = (value.get("type"), value.get("configured_type"))
+    if any(kind is not None and kind not in _SECURITY_TYPES.values() for kind in kinds):
         return False
     return all(
         isinstance(listed, list) and all(isinstance(o, str) for o in listed)

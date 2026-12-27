@@ -141,7 +141,7 @@ Yahoo Finance, which cover what trades on an exchange.
 the web page): OpenFIGI says the ISIN is a stock (common, preferred, ADR or
 REIT; when its type is unknown or its listings disagree, it is treated as a
 fund and the report says so, and `security_type:` under `instruments:` settles
-it), and the stock is priced on its home exchange (an Italian stock in Milan,
+it, the choice of the listing included, with no other key needed), and the stock is priced on its home exchange (an Italian stock in Milan,
 a Spanish one in Madrid, a US one in New York), else on a US exchange, else on
 the first listing with prices. In the look-through a stock is one company: its
 official name, country and sector come from Yahoo (when Yahoo does not give
@@ -166,8 +166,9 @@ served in: for Yahoo, the one Yahoo declares for the listing (London lists in
 dollars, pounds and pence alike), else the one its exchange implies. Dollars
 are converted with the ECB rate (or Yahoo's), every other currency with Yahoo's
 daily `EUR<currency>=X` rate, and pence are divided by 100. A price whose
-currency is not known, or whose rate is missing, is left as it is, and the
-report names each one. A fund's currency exposure comes from its holdings for an
+currency is not known, or whose rate is missing, is left as it is for the
+returns and never used to value the position, which keeps the value in your file;
+the report says so. A fund's currency exposure comes from its holdings for an
 equity fund, from its description for a hedged ("EUR Hedged", "EUR Daily
 Hedged", "EUR (Hedged)", "EUR-H", "USD Hedged to EUR", UBS "hEUR"), bond,
 money-market or commodity fund (a gold ETC quoted in euro counts as dollars),
@@ -175,13 +176,14 @@ and from your `currency_exposure` when you set one (see
 [docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md),
 section 10).
 
-A fund with no usable price history (fewer than 30 daily prices, and no proxy
-with data) is **left out**, as is a line that cannot be identified. The report
+A fund with no usable price history (fewer than 30 daily prices that can be
+converted to euro, and no proxy with data) is **left out**, as is a line that cannot be identified. The report
 names each one with its value and weight, and every figure is about the rest.
 To include a fund, give it another `ticker:`, `ticker_alternatives:` or a
 `proxy:` under `instruments:`; with a proxy its figures are the index's, not
 the fund's. In a configuration of your own, a line that cannot be identified
-still stops the run unless you set `portfolio.unknown_isin: warn`.
+still stops the run unless you set `portfolio.unknown_isin: warn`. The same file
+can serve a portfolio that changes: the entry of a position you have sold is ignored.
 
 Try it with the example in the repository, a synthetic portfolio: download
 [example_portfolio.csv](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv) and

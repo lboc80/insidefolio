@@ -13,12 +13,17 @@ import pytest
 from portfolio_xray.config.models import AppConfig, InstrumentConfig, OpenFigiConfig
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.instruments import exchanges
-from portfolio_xray.instruments.resolver import DEFAULT_PREFERRED_EXCHANGES, IsinResolver
+from portfolio_xray.instruments.resolver import (
+    DEFAULT_PREFERRED_EXCHANGES,
+    IsinResolver,
+    types_from_config,
+)
 from portfolio_xray.portfolio.aggregate import classify
 from portfolio_xray.portfolio.infer import complete_config
 from portfolio_xray.portfolio.schema import InstrumentType, Portfolio, Position
 from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
 from portfolio_xray.testing.stocks import STOCKS, stock_listings
+from portfolio_xray.web.manual import Row, to_csv
 
 APPLE = STOCKS["apple"].isin
 FUND = "IE0000000009"
@@ -320,11 +325,11 @@ def test_a_configured_instrument_stays_as_the_user_wrote_it(
 def test_a_configured_type_wins_over_openfigi(monkeypatch: pytest.MonkeyPatch) -> None:
     portfolio = _portfolio((APPLE, "APPLE INC", 1000.0))
     configured = AppConfig(instruments={APPLE: InstrumentConfig(security_type="fund")})
-    config = complete_config(
-        configured, portfolio, _resolver(stock_listings(["apple"]), monkeypatch), Diagnostics()
-    )
+    resolver = make(stock_listings(["apple"]), monkeypatch, types=types_from_config(configured))
+    config = complete_config(configured, portfolio, resolver, Diagnostics())
     apple = config.instruments[APPLE]
-    assert apple.ticker == "AAPL" and apple.security_type == "fund"
+    # the listing too is the one of a fund: Milan, not the home exchange
+    assert apple.ticker == "1AAPL.MI" and apple.security_type == "fund"
     assert classify(portfolio, config).positions[0].instrument_type is InstrumentType.FUND
 
 
@@ -409,3 +414,137 @@ def test_the_unknown_type_is_remembered_in_the_cache(
     _complete(_odd("Unit"), monkeypatch, cache_file=cache)
     _, diag = _complete([], monkeypatch, cache_file=cache)  # from the cache only
     assert diag.has("security_type_unknown")
+
+
+# ------------------------------------------- the configured type comes first
+BERKSHIRE = STOCKS["berkshire"].isin
+NESTLE = STOCKS["nestle"].isin
+
+
+def _retyped(name: str, kind: str = "Unit") -> dict[str, Any]:
+    """The listings of a stock whose OpenFIGI type is ``kind``."""
+    stock = STOCKS[name]
+    return {stock.isin: [{**e, "securityType2": kind} for e in stock.figi]}
+
+
+def test_a_configured_stock_is_listed_by_the_rules_of_stocks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    only_us = {BERKSHIRE: [e for e in _retyped("berkshire")[BERKSHIRE] if e["exchCode"] == "US"]}
+    resolver = make(only_us, monkeypatch, types={BERKSHIRE: "common_stock"})
+    assert resolver.resolve(BERKSHIRE) == "BRK-B"  # not BRK/B
+
+    # home exchange first, the other listings of the ISIN after it
+    listings = {**_retyped("berkshire"), **_retyped("nestle")}
+    types = {BERKSHIRE: "common_stock", NESTLE: "common_stock"}
+    resolver = make(listings, monkeypatch, types=types)
+    assert resolver.resolve_many([BERKSHIRE, NESTLE]) == {
+        BERKSHIRE: "BRK-B",
+        NESTLE: "NESN.SW",
+    }
+    assert resolver.alternatives[BERKSHIRE] == ["BRYN.DE"]
+    assert "NESR.DE" in resolver.alternatives[NESTLE]
+
+
+def test_a_configured_fund_is_listed_by_the_rules_of_funds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    resolver = make(stock_listings(["apple"]), monkeypatch, types={APPLE: "fund"})
+    assert resolver.resolve(APPLE) == "1AAPL.MI"  # the preferred exchanges, Milan first
+    assert not resolver.alternatives
+
+
+def test_the_cache_follows_the_configured_type(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    listings = _retyped("nestle")
+    as_fund = make(listings, monkeypatch, cache_file=cache).resolve(NESTLE)
+    assert as_fund == "NESR.DE"
+
+    # the type is configured after the cache was filled: chosen again, once
+    typed = {"types": {NESTLE: "common_stock"}}
+    assert make(listings, monkeypatch, cache_file=cache, **typed).resolve(NESTLE) == "NESN.SW"
+    again = make({}, monkeypatch, cache_file=cache, **typed)
+    assert again.resolve(NESTLE) == "NESN.SW" and again.alternatives[NESTLE]
+    # another type of stock follows the same rules: nothing to ask
+    adr = make({}, monkeypatch, cache_file=cache, types={NESTLE: "adr"})
+    assert adr.resolve(NESTLE) == "NESN.SW"
+
+    # ... and once the entry is removed, the type is unknown again
+    back = make(listings, monkeypatch, cache_file=cache)
+    assert back.resolve(NESTLE) == "NESR.DE"
+    assert back.unknown_types[NESTLE] == ["Unit"] and not back.alternatives
+
+
+@pytest.mark.parametrize("down", ["http", "unknown", "disabled"])
+def test_without_an_answer_the_cached_ticker_stands(
+    down: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    make(_retyped("nestle"), monkeypatch, cache_file=cache).resolve(NESTLE)
+    before = cache.read_text(encoding="utf-8")
+    install(monkeypatch, FakeOpenFigi({}, status_code=500 if down == "http" else 200))
+    resolver = IsinResolver(
+        OpenFigiConfig(enabled=down != "disabled"),
+        cache_file=cache,
+        environ={},
+        types={NESTLE: "common_stock"},
+    )
+    assert resolver.resolve(NESTLE) == "NESR.DE"
+    assert cache.read_text(encoding="utf-8") == before  # asked again next time
+
+
+def test_an_explicit_ticker_wins_over_the_type(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeOpenFigi(_retyped("nestle"))
+    install(monkeypatch, fake)
+    resolver = IsinResolver(
+        OpenFigiConfig(), {NESTLE: "NESR.DE"}, environ={}, types={NESTLE: "common_stock"}
+    )
+    assert resolver.resolve(NESTLE) == "NESR.DE" and not fake.calls
+
+
+@pytest.mark.parametrize(
+    ("name", "kind", "configured", "stock"),
+    [
+        ("nestle", "Unit", InstrumentConfig(security_type="common_stock"), True),
+        ("nestle", "Common Stock", InstrumentConfig(label="Nestle"), True),
+        ("apple", "Common Stock", InstrumentConfig(security_type="fund"), False),
+    ],
+)
+def test_the_value_and_the_analysis_use_the_same_listing(
+    name: str,
+    kind: str,
+    configured: InstrumentConfig,
+    stock: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from portfolio_xray import pipeline
+    from portfolio_xray.testing.fakes import activate
+    from portfolio_xray.testing.scenario import reference_scenario
+    from portfolio_xray.testing.stocks import add_stocks
+
+    monkeypatch.chdir(tmp_path)
+    install(monkeypatch, FakeOpenFigi(_retyped(name, kind)))
+    isin = STOCKS[name].isin
+    path = tmp_path / "typed.csv"
+    path.write_text(to_csv([Row(isin, "X", "10", "50")]), encoding="utf-8")
+    built: list[InstrumentConfig] = []
+    build = pipeline._build_sources
+
+    def spy(config: AppConfig, *args: Any) -> Any:
+        built.append(config.instruments[isin])
+        return build(config, *args)
+
+    monkeypatch.setattr(pipeline, "_build_sources", spy)
+    scenario = reference_scenario()
+    add_stocks(scenario.yahoo)
+    with activate(scenario.yahoo, scenario.http):
+        _, config = pipeline.infer_configuration(
+            AppConfig(instruments={isin: configured}), path, Diagnostics()
+        )
+    [valued], analysed = built, config.instruments[isin]
+    assert valued.is_stock is analysed.is_stock is stock
+    assert valued.ticker == analysed.ticker
+    assert valued.ticker_alternatives == analysed.ticker_alternatives

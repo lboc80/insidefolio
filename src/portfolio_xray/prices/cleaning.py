@@ -16,13 +16,16 @@ Three filters. Two legacy heuristics, ported unchanged:
 and one for single stocks, whose big days are real and must stay:
 
 * :func:`fix_scale_errors`: a stretch quoted a hundred times too high or too
-  low (pounds for pence) is put back on the scale of most of the history.
+  low (pounds for pence) that joins the prices on both sides once rescaled is
+  put back on scale; a jump that may as well be real is kept, with a warning.
 
 All are pure: they take series and return series, never download, and record
 what they changed in a :class:`~portfolio_xray.diagnostics.Diagnostics`.
 """
 
 from __future__ import annotations
+
+from itertools import pairwise
 
 import numpy as np
 import pandas as pd
@@ -36,8 +39,8 @@ SCALE_FACTOR = 100.0
 """The scale error repaired on stocks: a price quoted in the main unit instead
 of the subunit (pounds for pence), or the other way round."""
 SCALE_BAND = 3.0
-"""A one-day ratio within this factor of ``SCALE_FACTOR`` (33x to 300x) is a
-scale error: no listed stock moves that much in a day."""
+"""A one-day ratio beyond ``SCALE_FACTOR`` divided by this (33x, up or down) is
+looked into. It is not a verdict: a stock can lose 98 % in a day."""
 
 
 def fix_scale_errors(
@@ -47,43 +50,87 @@ def fix_scale_errors(
     band: float = SCALE_BAND,
     diagnostics: Diagnostics | None = None,
 ) -> pd.Series:
-    """Rescale the stretches of ``series`` quoted ``factor`` times off.
+    """Rescale the stretches of ``series`` shown to be quoted ``factor`` times off.
 
-    Each one-day ratio close to ``factor`` (or ``1 / factor``) moves the series
-    one scale up (or down). The scale held by the most observations is taken
-    as right and every other stretch is multiplied back to it, so a few days
-    in pounds inside a history in pence are repaired, and so is a first stretch
-    in pounds before the listing settled on pence. Any other move, however
-    large and whatever happens next, is left alone.
+    The size of a jump proves nothing: a stock can lose 98 % or 99 % in a day.
+    What proves an error is that the rescaled prices join the others, within
+    the noise of the series itself (the threshold of
+    :func:`remove_transient_spikes`):
+
+    * a stretch between two opposite jumps of ``factor`` joins both sides, so
+      it is rescaled. A jump can end one stretch and start the next: the
+      shortest is taken first, as an error lasts less than the truth;
+    * a single jump up of ``factor``, with no other jump to explain: no price
+      rises a hundredfold in a day, so there the unit changed (or an
+      unadjusted reverse split), and the earlier prices are brought to the
+      scale of the later ones.
+
+    Any other jump is kept as quoted, with a ``scale_jump_kept`` warning: a
+    single fall of ``factor`` too, whatever the currency. The last price is
+    therefore always the quoted one.
 
     Returns the input object itself when nothing is repaired; otherwise a new
-    series with the same index and name, and a ``scale_errors_fixed`` info
-    diagnostic.
+    series with the same index and name, and a ``scale_errors_fixed`` warning.
     """
     v = series.astype(float).to_numpy()
     if len(v) < 2:
         return series
     with np.errstate(divide="ignore", invalid="ignore"):
         r = np.log(v[1:] / v[:-1])
-    near = np.abs(np.abs(r) - np.log(factor)) < np.log(band)
-    if not near.any():
+    finite = r[np.isfinite(r)]
+    jumps = [
+        int(i) + 1
+        for i in np.flatnonzero(np.isfinite(r))
+        if abs(r[i]) > np.log(factor) - np.log(band)
+    ]
+    if not jumps:
         return series
-    steps = np.where(near, np.sign(r), 0.0)
-    level = np.concatenate([[0.0], np.cumsum(steps)])
-    values, counts = np.unique(level, return_counts=True)
-    right = values[np.argmax(counts)]
-    off = level != right
-    fixed = v * factor ** (right - level)
-    count = int(off.sum())
+    sigma = 1.4826 * float(np.median(np.abs(finite - np.median(finite))))
+    noise = np.log1p(max(0.08, 6 * sigma))
+
+    def exact(i: int) -> bool:
+        return bool(abs(abs(r[i - 1]) - np.log(factor)) <= noise)
+
+    scale = np.ones(len(v))
+    while pairs := [
+        (j - i, i, j)
+        for i, j in pairwise(jumps)
+        if exact(i) and exact(j) and (r[i - 1] > 0) != (r[j - 1] > 0)
+    ]:
+        _, i, j = min(pairs)
+        scale[i:j] *= 1 / factor if r[i - 1] > 0 else factor
+        jumps = [k for k in jumps if k not in (i, j)]
+    if len(jumps) == 1 and exact(jumps[0]) and r[jumps[0] - 1] > 0:
+        scale[: jumps[0]] *= factor
+        jumps = []
+
     if diagnostics is not None:
-        diagnostics.info(
+        for i in jumps:
+            day = pd.Timestamp(series.index[i]).date().isoformat()
+            before, after = f"{v[i - 1] * scale[i - 1]:g}", f"{v[i] * scale[i]:g}"
+            diagnostics.warn(
+                "scale_jump_kept",
+                f"{label}: the price goes from {before} to {after} on {day}; it may be a"
+                " real move or a price in another unit, so it is kept as quoted",
+                label=label,
+                date=day,
+                before=before,
+                after=after,
+            )
+    count = int((~np.isclose(scale, 1.0)).sum())
+    if not count:
+        return series
+    if diagnostics is not None:
+        diagnostics.warn(
             "scale_errors_fixed",
-            f"{label}: {count} prices quoted {factor:.0f} times off rescaled",
+            f"{label}: {count} prices quoted {factor:.0f} times off rescaled"
+            f" (the last price, {v[-1]:g}, stays as quoted)",
             label=label,
             count=count,
-            factor=factor,
+            factor=f"{factor:.0f}",
+            last=f"{v[-1]:g}",
         )
-    return pd.Series(fixed, index=series.index, name=series.name)
+    return pd.Series(v * scale, index=series.index, name=series.name)
 
 
 def remove_transient_spikes(

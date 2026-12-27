@@ -69,6 +69,7 @@ __all__ = [
     "is_bond_like",
     "is_cash_like",
     "position_size",
+    "with_listing",
 ]
 
 #: Diagnostics about bonds modelled only approximately.
@@ -120,6 +121,19 @@ def asset_class_of(focus: str) -> AssetClass | None:
 def position_size(p: Position, total: float) -> dict[str, str]:
     """How much a line weighs in the portfolio, ready for a diagnostic."""
     return {"value": f"{p.value:,.0f}", "share": f"{p.value / total if total > 0 else 0.0:.1%}"}
+
+
+def with_listing(
+    existing: InstrumentConfig, isin: str, ticker: str, resolver: IsinResolver
+) -> InstrumentConfig:
+    """``existing`` with the resolved ticker, and the type and other listings
+    it does not configure itself."""
+    update: dict[str, object] = {"ticker": ticker}
+    if existing.security_type is None and (kind := resolver.security_types.get(isin)) is not None:
+        update["security_type"] = kind
+    if not existing.ticker_alternatives and (others := resolver.alternatives.get(isin)):
+        update["ticker_alternatives"] = others
+    return existing.model_copy(update=update)
 
 
 def complete_config(
@@ -191,15 +205,12 @@ def complete_config(
                 types=list(seen),
             )
         if existing is not None:
-            update: dict[str, object] = {"ticker": ticker}
-            if existing.security_type is None and security_type is not None:
-                update["security_type"] = security_type
-            if not existing.ticker_alternatives and others:
-                update["ticker_alternatives"] = others
-            instruments[p.isin] = existing.model_copy(update=update)
+            instruments[p.isin] = with_listing(existing, p.isin, ticker, resolver)
             diagnostics.info(
                 "ticker_resolved", f"{p.isin}: ticker {ticker} (OpenFIGI)", isin=p.isin
             )
+            if existing.bounds is None:
+                inferred.append(p)
         elif security_type in STOCK_SECURITY_TYPES:
             instruments[p.isin] = InstrumentConfig(
                 ticker=ticker,

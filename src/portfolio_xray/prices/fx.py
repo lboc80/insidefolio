@@ -8,8 +8,11 @@ available, otherwise from the Yahoo ``EURUSD=X`` series. A series in another
 currency is divided day by day by Yahoo's ``EUR<currency>=X`` rate
 (:func:`cross_to_eur`), after a price in hundredths (pence, ``GBp``) has been
 divided by 100; the days before the first rate are dropped rather than
-converted at a rate that did not exist. A series whose currency is not known,
-or whose rate is not available, is left as it is, with a warning.
+converted at a rate that did not exist. A rate that is not a finite number
+above zero is no rate (:func:`valid_rate`). A series whose currency is not known,
+or whose rate is not available, is left as it is, with a warning: its returns
+can still be used, its level is not an amount in euro (see ``strict`` in
+``SeriesFetcher.get_eur``).
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from collections.abc import Mapping
 from enum import Enum
 from typing import Final
 
+import numpy as np
 import pandas as pd
 
 from portfolio_xray.diagnostics import Diagnostics, Severity
@@ -34,6 +38,7 @@ __all__ = [
     "quote_currency",
     "series_currency",
     "to_eur",
+    "valid_rate",
     "yahoo_rate_symbol",
 ]
 
@@ -56,6 +61,19 @@ class _FromTicker(Enum):
 FROM_TICKER: Final = _FromTicker.TOKEN
 
 
+def valid_rate(rate: pd.Series | None) -> pd.Series | None:
+    """``rate`` without the values nothing can be divided by (zero, negative,
+    not finite), one per day and in date order; ``None`` when none is left. A
+    day whose rate is dropped is converted like any day without one."""
+    if rate is None:
+        return None
+    values = rate.to_numpy(dtype=float)
+    out = rate[np.isfinite(values) & (values > 0)]
+    out.index = pd.to_datetime(out.index)
+    out = out[~out.index.duplicated()].sort_index()
+    return out if len(out) else None
+
+
 def eurusd(
     interval: Interval,
     ecb: EcbFxProvider | None,
@@ -65,18 +83,21 @@ def eurusd(
     """EUR/USD rate (USD per EUR) over the full history at ``interval``.
 
     The ECB source is used when configured (``ecb`` not ``None``) and
-    available; otherwise Yahoo ``EURUSD=X``. ``None`` when neither answers.
+    available; otherwise Yahoo ``EURUSD=X``. ``None`` when neither answers
+    with a :func:`valid_rate`.
     """
-    fetched: PriceSeries | None = None
+    rate: pd.Series | None = None
     if ecb is not None:
         fetched = ecb.fetch(EURUSD, "max", interval)
-        if fetched is None and diagnostics is not None:
+        rate = None if fetched is None else valid_rate(fetched.series)
+        if rate is None and diagnostics is not None:
             diagnostics.info(
                 "fx_fallback_yahoo", f"ECB EUR/USD rate unavailable: using Yahoo {YAHOO_EURUSD}"
             )
-    if fetched is None and yahoo is not None:
+    if rate is None and yahoo is not None:
         fetched = yahoo.fetch(YAHOO_EURUSD, "max", interval)
-    return None if fetched is None else fetched.series
+        rate = None if fetched is None else valid_rate(fetched.series)
+    return rate
 
 
 def quote_currency(ticker: str, overrides: Mapping[str, str] | None = None) -> str | None:
@@ -160,22 +181,20 @@ def to_eur(
             currency=currency,
         )
         return series
-    if fx is None or len(fx) == 0:
+    rate = valid_rate(fx)
+    if rate is None:
         _note_once(
             diagnostics,
             seen,
             "USD",
             "warning",
             "fx_missing",
-            "EUR/USD rate unavailable: US proxies stay in USD",
+            "EUR/USD rate unavailable: dollar prices are not converted to euro",
             ticker=ticker,
             currency="USD",
         )
         return series
     idx = pd.to_datetime(series.index)
-    rate = fx.copy()
-    rate.index = pd.to_datetime(rate.index)
-    rate = rate[~rate.index.duplicated()].sort_index()
     aligned = rate.reindex(rate.index.union(idx)).ffill().bfill().reindex(idx)
     out = pd.Series(
         series.to_numpy() / aligned.to_numpy(),
@@ -205,7 +224,8 @@ def cross_to_eur(
     prices = series / divisor if divisor != 1.0 else series
     if base == "EUR":
         return prices
-    if rate is None or len(rate) == 0:
+    known = valid_rate(rate)
+    if known is None:
         _note_once(
             diagnostics,
             seen,
@@ -219,9 +239,6 @@ def cross_to_eur(
         )
         return series
     idx = pd.to_datetime(series.index)
-    known = rate.copy()
-    known.index = pd.to_datetime(known.index)
-    known = known[~known.index.duplicated()].sort_index()
     aligned = known.reindex(known.index.union(idx)).ffill().reindex(idx)
     out = pd.Series(
         prices.to_numpy() / aligned.to_numpy(),

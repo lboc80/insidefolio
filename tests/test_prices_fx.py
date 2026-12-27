@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from portfolio_xray.diagnostics import Diagnostics
+from portfolio_xray.prices.base import PriceSeries
 from portfolio_xray.prices.ecb import EcbFxProvider
 from portfolio_xray.prices.fx import eurusd, quote_currency, to_eur
 from portfolio_xray.prices.yahoo import YahooProvider
@@ -205,3 +206,20 @@ def test_quote_currency_rules() -> None:
     assert quote_currency("IWVL.L") is None  # London: USD, GBP or pence
     assert quote_currency("IWVL.L", {"IWVL.L": "GBP"}) == "GBP"
     assert quote_currency("X.SW") == "CHF"
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("inf")])
+def test_an_ecb_series_of_invalid_rates_falls_back_to_yahoo(bad: float) -> None:
+    class Rates:
+        def __init__(self, value: float) -> None:
+            self.value = value
+
+        def fetch(self, symbol: str, period: str = "max", interval: str = "1d") -> PriceSeries:
+            days = pd.bdate_range("2024-01-01", periods=3)
+            return PriceSeries(pd.Series(self.value, index=days), symbol, "test")
+
+    d = Diagnostics()
+    rate = eurusd("1d", Rates(bad), Rates(1.1), d)  # type: ignore[arg-type]
+    assert rate is not None and list(rate) == [1.1] * 3
+    assert d.codes() == ["fx_fallback_yahoo"]
+    assert eurusd("1d", Rates(bad), Rates(bad)) is None  # type: ignore[arg-type]

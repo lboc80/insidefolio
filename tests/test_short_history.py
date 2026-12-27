@@ -12,7 +12,9 @@ import pandas as pd
 import pytest
 
 from portfolio_xray.config import AppConfig
-from portfolio_xray.pipeline import PortfolioAnalysis
+from portfolio_xray.diagnostics import Diagnostic, Diagnostics
+from portfolio_xray.pipeline import PortfolioAnalysis, _warn_short_histories
+from portfolio_xray.portfolio.schema import Portfolio
 from portfolio_xray.prices.panel import ShortHistory, history_starts, short_histories
 from portfolio_xray.report.i18n import Translator
 from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
@@ -184,3 +186,65 @@ def test_an_etf_only_portfolio_with_a_long_history_has_no_warning(
     result = analyse(young_scenario, write_portfolio(tmp_path / "etf.json", positions))
     assert not result.diagnostics.has("history_cut_short")
     assert result.full_history is not None and result.full_history.months > 100
+
+
+# ------------------------------------------------- what the messages say
+def _cuts(starts: dict[str, str], end: str = "2025-06-30") -> list[Diagnostic]:
+    """The warnings of a portfolio whose positions start on ``starts``."""
+    days = pd.bdate_range(min(starts.values()), end)
+    extended = pd.DataFrame(
+        {t: pd.Series(1.0, index=days[days >= pd.Timestamp(s)]) for t, s in starts.items()},
+        index=days,
+    )
+    diagnostics = Diagnostics()
+    _warn_short_histories(
+        extended,
+        extended.dropna(),
+        dict.fromkeys(starts, 100.0),
+        100.0 * len(starts),
+        {t: t for t in starts},
+        Portfolio(positions=(), total_value=0.0, cash=0.0),
+        10,
+        diagnostics,
+    )
+    return list(diagnostics)
+
+
+def test_each_step_gives_its_own_date_and_the_real_common_start() -> None:
+    cuts = _cuts({"ETF": "2009-09-25", "B": "2023-12-01", "A": "2025-03-31"})
+    a, b = cuts
+    assert (a.code, b.code) == ("history_cut_short", "history_cut_short_together")
+    en, it = Translator("en"), Translator("it")
+    assert en.diagnostic(a) == (
+        "A (A, 33.3% of the portfolio) has prices only from 2025-03-31. The common history of all"
+        " positions starts on 2025-03-31: covariance, drawdown and rolling windows rest on 3"
+        " months. Without it the history would start on 2023-12-01 (19 months). The optimisations"
+        " use at most the last 10 years of it."
+    )
+    assert en.diagnostic(b) == (
+        "B (B, 33.3% of the portfolio) has prices only from 2023-12-01. The common history of all"
+        " positions starts on 2025-03-31: covariance, drawdown and rolling windows rest on 3"
+        " months. Without it and without A the history would start on 2009-09-25 (189 months)."
+        " The optimisations use at most the last 10 years of it."
+    )
+    assert it.diagnostic(b) == (
+        "B (B, 33.3% del portafoglio) ha prezzi solo dal 2023-12-01. La storia comune di tutte le"
+        " posizioni parte dal 2025-03-31: covarianza, drawdown e finestre mobili si basano su 3"
+        " mesi. Senza di essa e senza A la storia partirebbe dal 2009-09-25 (189 mesi). Le"
+        " ottimizzazioni ne usano al massimo gli ultimi 10 anni."
+    )
+    for cut in cuts:  # the untranslated message says the same
+        assert en.diagnostic(cut) == cut.message
+
+
+def test_positions_that_start_close_together_do_not_claim_the_common_start() -> None:
+    cuts = _cuts({"ETF": "2009-09-25", "B": "2025-01-02", "A": "2025-03-31"})
+    assert {c.context["ticker"]: c.context["start"] for c in cuts} == {
+        "A": "2025-03-31",
+        "B": "2025-01-02",
+    }
+    for cut in cuts:
+        for language in ("en", "it"):
+            text = Translator(language).diagnostic(cut)
+            assert cut.context["common_start"] == "2025-03-31" and "2025-03-31" in text
+            assert "no earlier" not in text and "non iniziano prima" not in text
