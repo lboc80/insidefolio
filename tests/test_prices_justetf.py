@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 
 import numpy as np
@@ -82,7 +83,7 @@ def test_rebased_series_matches_the_synthetic_market(scenario: ReferenceScenario
         "includeDividends": "true",
         "features": "DIVIDENDS",
         "dateFrom": "2000-01-01",
-        "dateTo": "2025-06-30",
+        "dateTo": date.today().isoformat(),
     }
 
 
@@ -177,3 +178,31 @@ def test_parser_edge_cases() -> None:
         _parse_chart({"series": [{"date": "2024-01-02", "value": {"raw": 0.0}}]}, "X")
     with pytest.raises(ValueError, match="empty series"):
         _parse_chart({}, "X")
+
+
+def test_a_past_analysis_date_keeps_the_price_of_that_day() -> None:
+    # The real API stops the series at dateTo but always quotes today's price
+    # in latestQuote: the series must be anchored on today, then cut.
+    days = pd.to_datetime(["2025-06-26", "2025-06-27", "2025-06-30", "2025-07-01", "2025-07-02"])
+    prices = pd.Series([100.0, 101.0, 102.0, 110.0, 120.0], index=days)
+
+    def api(url: str, params: dict[str, object]) -> FakeResponse:
+        served = prices[prices.index <= pd.Timestamp(str(params["dateTo"]))]
+        payload = {
+            "series": [
+                {"date": d.strftime("%Y-%m-%d"), "value": {"raw": (p / 100.0 - 1.0) * 100.0}}
+                for d, p in served.items()
+            ],
+            "latestQuote": {"raw": float(prices.iloc[-1])},
+            "latestQuoteDate": "2025-07-02",
+        }
+        return FakeResponse(content=json.dumps(payload).encode("utf-8"), url=url)
+
+    http = FakeHttp()
+    http.add(lambda url: url.startswith(API), api)
+    provider = _provider(today=date(2025, 6, 30))
+    with activate(None, http):
+        got = provider.fetch(OK_ISIN, "max", "1d")
+    assert got is not None
+    assert got.series.index[-1] == pd.Timestamp("2025-06-30")
+    np.testing.assert_allclose(got.series.to_numpy(), [100.0, 101.0, 102.0])

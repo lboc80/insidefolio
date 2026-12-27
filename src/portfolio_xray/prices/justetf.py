@@ -79,7 +79,10 @@ class JustEtfProvider:
         if isin in self._raw:
             return self._raw[isin]
         url = API_URL.format(isin=isin)
-        today = self._today if self._today is not None else date.today()
+        # latestQuote is always today's price, whatever dateTo asks for: the
+        # series is fetched up to today, rebased on it, then cut at the
+        # analysis date.
+        today = date.today()
         params = {
             "locale": "it",
             "currency": "EUR",
@@ -104,6 +107,8 @@ class JustEtfProvider:
                 if r.status_code != 200:
                     raise ValueError(f"HTTP {r.status_code}")
                 series = _parse_chart(r.json(), isin)
+                if self._today is not None:
+                    series = series[series.index <= pd.Timestamp(self._today)]
                 break
             except Exception as e:  # the legacy retries on anything
                 error = str(e)[:80]
