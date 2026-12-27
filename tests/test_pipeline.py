@@ -374,3 +374,10 @@ def test_positions_that_have_a_value_are_left_alone(
 
     raw = load_portfolio(examples_dir / "example_portfolio.csv")
     assert _value_from_market(raw, example_config, Diagnostics()) is raw
+
+
+def test_the_reference_portfolio_has_no_short_history_warning(analysis: Any) -> None:
+    # its youngest funds start a few months apart: nothing cuts the window in a relevant way
+    assert not analysis.diagnostics.has("history_cut_short")
+    assert not analysis.diagnostics.has("history_cut_short_together")
+    assert analysis.full_history.start.isoformat() == "2014-10-06"

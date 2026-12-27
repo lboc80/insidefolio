@@ -236,7 +236,9 @@ def test_cache_round_trip(fake: FakeOpenFigi, tmp_path: Path) -> None:
     assert first.resolve(WORLD) == "SWDA.MI"
     assert first.resolve(UNKNOWN) is None
     assert len(fake.calls) == 2
-    assert json.loads(cache.read_text(encoding="utf-8")) == {WORLD: "SWDA.MI"}
+    assert json.loads(cache.read_text(encoding="utf-8")) == {
+        WORLD: {"ticker": "SWDA.MI", "type": None}
+    }
 
     second = make(cache_file=cache)
     assert second.resolve(WORLD) == "SWDA.MI"
@@ -251,7 +253,9 @@ def test_cache_file_from_config(fake: FakeOpenFigi, tmp_path: Path) -> None:
     resolver = IsinResolver(config, environ={})
     assert resolver.cache_file == cache
     resolver.resolve(US_ONLY)
-    assert json.loads(cache.read_text(encoding="utf-8")) == {US_ONLY: "SPY"}
+    assert json.loads(cache.read_text(encoding="utf-8")) == {
+        US_ONLY: {"ticker": "SPY", "type": None}
+    }
 
 
 def test_cache_is_reused_within_one_instance(fake: FakeOpenFigi) -> None:
@@ -270,7 +274,9 @@ def test_corrupt_cache_is_ignored(fake: FakeOpenFigi, tmp_path: Path) -> None:
     assert resolver.diagnostics[0].context["path"] == str(cache)
     assert len(fake.calls) == 1
     # The successful answer replaces the corrupt file.
-    assert json.loads(cache.read_text(encoding="utf-8")) == {WORLD: "SWDA.MI"}
+    assert json.loads(cache.read_text(encoding="utf-8")) == {
+        WORLD: {"ticker": "SWDA.MI", "type": None}
+    }
 
 
 def test_cache_with_wrong_shape_is_ignored(fake: FakeOpenFigi, tmp_path: Path) -> None:

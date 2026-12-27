@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from portfolio_xray.config import defaults as d
 
 __all__ = [
+    "STOCK_SECURITY_TYPES",
     "AppConfig",
     "BlackLittermanConfig",
     "BondConfig",
@@ -49,6 +50,7 @@ __all__ = [
     "PortfolioConfig",
     "ReportConfig",
     "ScenariosConfig",
+    "SecurityType",
     "SourcesConfig",
     "SsgaSource",
     "StaticHolding",
@@ -152,6 +154,14 @@ MixSource.model_rebuild()
 
 
 # ----------------------------------------------------------------- instruments
+SecurityType = Literal["fund", "common_stock", "preferred", "adr", "reit"]
+"""What an instrument is, as OpenFIGI describes it: a fund (ETF or other), or
+one of the kinds of single stock."""
+
+STOCK_SECURITY_TYPES: frozenset[str] = frozenset({"common_stock", "preferred", "adr", "reit"})
+"""The security types that are single stocks rather than funds."""
+
+
 class InstrumentConfig(_Model):
     """Everything the engine needs to know about one fund or stock."""
 
@@ -193,10 +203,20 @@ class InstrumentConfig(_Model):
     """A holdings file that contains any of these countries is rejected as the
     wrong fund (e.g. South Korea in a FTSE Emerging Markets file, which
     excludes it); the next source is tried."""
+    security_type: SecurityType | None = None
+    """``fund``, or a single stock: ``common_stock``, ``preferred``, ``adr``
+    (depositary receipt) or ``reit``. Inferred from OpenFIGI with the
+    instrument; unset means a fund. A single stock holds only itself: it has
+    no fund facts, no justETF prices and no holdings file."""
     tax_rate: Fraction | None = None
     """Capital-gains tax rate on this instrument (e.g. 0.142 for a
     money-market fund with a government-bond whitelist); ``None`` = the model's
     ``tax_default_rate``."""
+
+    @property
+    def is_stock(self) -> bool:
+        """A single stock rather than a fund."""
+        return self.security_type in STOCK_SECURITY_TYPES
 
     @field_validator("bounds")
     @classmethod
@@ -554,16 +574,19 @@ class AppConfig(_Model):
     def resolve_key(self, key: str) -> str | None:
         """Accept an ISIN, a ticker or a ticker without exchange suffix and
         return the ISIN, or ``None`` when unknown."""
+        return next(iter(self.isins_of(key)), None)
+
+    def isins_of(self, key: str) -> list[str]:
+        """Every configured ISIN ``key`` may stand for: itself when it is one,
+        else those with that ticker, else those whose ticker is ``key`` without
+        the exchange suffix. More than one when they share the ticker, as an
+        entry left from a former ISIN does, or its bare form."""
         if key in self.instruments:
-            return key
-        isin = self.isin_of(key)
-        if isin:
-            return isin
-        upper = key.upper()
-        for i, c in self.instruments.items():
-            if c.ticker and c.ticker.split(".")[0].upper() == upper:
-                return i
-        return None
+            return [key]
+        tickers = {i: c.ticker for i, c in self.instruments.items() if c.ticker}
+        exact = [i for i, ticker in tickers.items() if ticker == key]
+        bare = key.upper()
+        return exact or [i for i, t in tickers.items() if t.split(".")[0].upper() == bare]
 
     @model_validator(mode="after")
     def _no_bond_instrument_clash(self) -> AppConfig:

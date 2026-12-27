@@ -13,7 +13,7 @@ import pytest
 
 from portfolio_xray.config.models import AppConfig, InstrumentConfig
 from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.pipeline import _value_from_market
+from portfolio_xray.pipeline import _build_sources, _last_close, _value_from_market
 from portfolio_xray.portfolio.schema import Portfolio, Position
 from portfolio_xray.report.i18n import Translator
 from portfolio_xray.testing.fakes import FakeHttp, FakeYahoo, activate, justetf_routes
@@ -142,3 +142,46 @@ def test_a_price_of_unknown_currency_is_valued_at_cost(tmp_path: Path) -> None:
     assert found.value == pytest.approx(QUANTITY * COST, abs=0.01)
     note = next(d for d in diag if d.code == "fund_valued_at_cost_fx")
     assert note.context["currency"] == "unknown"
+
+
+# ------------------------------------------ one currency for the whole pipeline
+def _collapsed() -> pd.Series:
+    prices = _flat(100.0)
+    prices.iloc[-4:] = 1.0
+    return prices
+
+
+@pytest.mark.parametrize(
+    ("declared", "override", "expected"),
+    [
+        ("GBp", "GBP", 1.25),
+        ("GBX", "GBP", 1.25),
+        ("GBP", "GBp", 0.0125),
+        ("GBP", "GBX", 0.0125),
+        ("GBP", None, 1.25),
+        ("GBp", None, 0.0125),
+    ],
+)
+@pytest.mark.parametrize("served_as", ["VUKE.L", "ALT.L"])
+def test_the_currency_override_decides_the_unit_of_a_stock_everywhere(
+    declared: str, override: str | None, expected: float, served_as: str, tmp_path: Path
+) -> None:
+    # the last price is 1, whatever came before; the override names the listing served
+    config = _config("VUKE.L", tmp_path)
+    stock = config.instruments[ISIN].model_copy(
+        update={"security_type": "common_stock", "ticker_alternatives": ["ALT.L"]}
+    )
+    overrides = {} if override is None else {served_as: override}
+    sources = config.sources.model_copy(update={"ticker_currency_overrides": overrides})
+    config = config.model_copy(update={"instruments": {ISIN: stock}, "sources": sources})
+    series = {served_as: _collapsed(), "EURGBP=X": _flat(0.80)}
+    found, _ = _value(config, series, {served_as: declared})
+    assert found.price == pytest.approx(expected)
+    assert found.value == pytest.approx(QUANTITY * expected, abs=0.01)
+
+    yahoo = FakeYahoo(SyntheticMarket(end=END), extra=series, currencies={served_as: declared})
+    diagnostics = Diagnostics()
+    with activate(yahoo, FakeHttp()):
+        fetcher = _build_sources(config, ["VUKE.L"], {"VUKE.L": ISIN}, END, diagnostics)
+        assert _last_close(fetcher, "VUKE.L") == pytest.approx(expected)
+    assert diagnostics.has("scale_jump_kept")

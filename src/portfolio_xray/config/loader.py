@@ -125,18 +125,23 @@ def validate(config: AppConfig, diagnostics: Diagnostics | None = None) -> list[
     model = config.model
 
     if model.bounds_mode == "fixed":
-        missing = [i for i, c in instruments.items() if c.bounds is None]
+        # without a ticker the entry is completed from the portfolio, bounds included
+        missing = [i for i, c in instruments.items() if c.bounds is None and c.ticker is not None]
         errors.extend(
             f"{_label(config, i)}: missing bounds (bounds_mode is fixed)" for i in missing
         )
         with_bounds = [c.bounds for c in instruments.values() if c.bounds is not None]
-        if with_bounds and not missing:
+        if with_bounds and len(with_bounds) == len(instruments):
             lo = sum(b[0] for b in with_bounds)
             hi = sum(b[1] for b in with_bounds)
             if lo > 1.0 or hi < 1.0:
-                errors.append(
-                    f"bounds are infeasible: minimums sum to {lo:.0%}, maximums to {hi:.0%}"
-                    " (need min <= 100% <= max)"
+                # not an error yet: an entry may be of a position sold since, and the
+                # portfolio may hold others. The analysis checks the bounds in use.
+                diagnostics.warn(
+                    "bounds_infeasible",
+                    f"bounds are infeasible if every instrument configured is held, and nothing"
+                    f" else: minimums sum to {lo:.0%}, maximums to {hi:.0%}"
+                    " (need min <= 100% <= max)",
                 )
 
     for isin, inst in instruments.items():

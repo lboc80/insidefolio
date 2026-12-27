@@ -55,12 +55,16 @@ class Translator:
         The template is ``diagnostics.<code>`` in the locale, filled from the
         diagnostic's context (lists are joined with commas). A code without a
         template, or a context that lacks a value, falls back to the English
-        message.
+        message. A ``country`` is a canonical English name, given in this
+        language.
         """
         params = {
             k: ", ".join(map(str, v)) if isinstance(v, list | tuple) else v
             for k, v in item.context.items()
         }
+        country = params.get("country")
+        if isinstance(country, str):
+            params["country"] = self.country(country)
         try:
             text = self(f"diagnostics.{item.code}", **params)
         except (MissingTranslationError, KeyError, IndexError, ValueError):

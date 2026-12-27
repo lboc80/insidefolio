@@ -15,15 +15,17 @@ classified.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from math import isfinite
 from pathlib import Path
 from typing import cast
 
 import numpy as np
 import pandas as pd
 
+from portfolio_xray.config.loader import ConfigError
 from portfolio_xray.config.models import (
     AppConfig,
     BondConfig,
@@ -38,8 +40,13 @@ from portfolio_xray.fixed_income.ytm import yield_to_maturity
 from portfolio_xray.importers.standard import load_portfolio
 from portfolio_xray.instruments.borsa_italiana import BorsaItaliana
 from portfolio_xray.instruments.currency import FundCurrency, fund_currency, quote_currency
-from portfolio_xray.instruments.resolver import IsinResolver, overrides_from_config
+from portfolio_xray.instruments.resolver import (
+    IsinResolver,
+    overrides_from_config,
+    types_from_config,
+)
 from portfolio_xray.lookthrough.aggregate import (
+    DIRECT_COLUMNS,
     Concentration,
     CoverageSummary,
     FundInput,
@@ -47,6 +54,7 @@ from portfolio_xray.lookthrough.aggregate import (
     by_company,
     concentration_metrics,
     coverage_summary,
+    held_directly_and_in_funds,
 )
 from portfolio_xray.lookthrough.base import HttpGet
 from portfolio_xray.lookthrough.currency import exposure_from_holdings
@@ -59,6 +67,7 @@ from portfolio_xray.lookthrough.overlap import (
     pairwise_overlap,
     venn_geometry,
 )
+from portfolio_xray.lookthrough.stocks import CachedProfiles, StockProfile, stock_holdings
 from portfolio_xray.models import black_litterman, frontier, mean_variance
 from portfolio_xray.models.black_litterman import BlackLittermanResult, ResolvedView
 from portfolio_xray.models.blend import (
@@ -79,20 +88,43 @@ from portfolio_xray.portfolio.aggregate import (
 from portfolio_xray.portfolio.aggregate import (
     classify,
     derive_bounds,
+    feasible,
     fund_values,
     mark_to_market,
 )
-from portfolio_xray.portfolio.infer import complete_config, is_bond_like, position_size
+from portfolio_xray.portfolio.infer import (
+    complete_config,
+    is_bond_like,
+    position_size,
+    with_listing,
+)
 from portfolio_xray.portfolio.schema import Portfolio, Position
 from portfolio_xray.portfolio.tax import position_gains, sale_tax, tax_rates
 from portfolio_xray.prices.base import Interval, Period, PriceSeries
 from portfolio_xray.prices.ecb import EcbFxProvider
-from portfolio_xray.prices.fx import eurusd, series_currency
+from portfolio_xray.prices.fx import (
+    SUBUNITS,
+    cross_to_eur,
+    eurusd,
+    series_currency,
+    valid_rate,
+    yahoo_rate_symbol,
+)
 from portfolio_xray.prices.fx import to_eur as fx_to_eur
 from portfolio_xray.prices.http import http_get
 from portfolio_xray.prices.justetf import JustEtfProvider
-from portfolio_xray.prices.panel import SeriesFetcher, ToEur, estimation_panel, model_panel
-from portfolio_xray.prices.splice import build_extended_panel
+from portfolio_xray.prices.panel import (
+    FILL_DAYS,
+    HistoryWindow,
+    SeriesFetcher,
+    ToEur,
+    estimation_panel,
+    filled_panel,
+    history_starts,
+    model_panel,
+    short_histories,
+)
+from portfolio_xray.prices.splice import build_extended_panel, extend_with_proxy
 from portfolio_xray.prices.yahoo import YahooProvider
 from portfolio_xray.risk.currency import exposure as currency_exposure
 from portfolio_xray.risk.currency import exposure_metrics as currency_exposure_metrics
@@ -223,8 +255,13 @@ class LookthroughSection:
     companies: pd.DataFrame
     concentration: Concentration
     pairs: pd.DataFrame
+    """Pairs of funds with companies in common (single stocks are not funds)."""
     venn: pd.DataFrame
     overlap: OverlapSummary | None
+    """Companies held through more than one position, single stocks included."""
+    direct: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(DIRECT_COLUMNS)))
+    """Companies held both as a single stock and inside funds (see
+    :func:`~portfolio_xray.lookthrough.aggregate.held_directly_and_in_funds`)."""
 
 
 @dataclass(frozen=True)
@@ -270,6 +307,19 @@ class PortfolioAnalysis:
     left_out_value: float = 0.0
     """Value of the positions that could not be analysed; ``total_value`` and
     every figure are about the rest."""
+    stocks: frozenset[str] = frozenset()
+    """The tickers among ``tickers`` that are single stocks, not funds."""
+    model_history: HistoryWindow | None = None
+    """The dates of the panel the optimisations are estimated on (at most
+    ``history_years``, from the latest first price on)."""
+    full_history: HistoryWindow | None = None
+    """The dates of the full common history: drawdown, rolling windows and the
+    volatility of the current sleeve."""
+
+    @property
+    def funds(self) -> list[str]:
+        """The tickers that are funds, CSV order."""
+        return [t for t in self.tickers if t not in self.stocks]
 
 
 MIN_PRICES = 30
@@ -292,7 +342,7 @@ STAGES: tuple[str, ...] = (
     "Running the stress test",
     "Running Monte Carlo simulations",
     "Computing the efficient frontier",
-    "Looking through the funds",
+    "Looking through the holdings",
     "Done",
 )
 """The labels ``run_analysis`` passes to ``progress``, in order."""
@@ -321,22 +371,38 @@ def run_analysis(
     resolved_as_of = _resolve_as_of(as_of, raw)
 
     stage("Connecting to price sources")
-    isin_by_ticker, ticker_by_isin = _ticker_maps(config)
     held = [p.isin for p in raw.positions if p.isin in config.instruments]
+    isin_by_ticker, ticker_by_isin = _ticker_maps(config, held)
     held_tickers = [ticker_by_isin[isin] for isin in held]
     fetcher = _build_sources(config, held_tickers, isin_by_ticker, resolved_as_of, diagnostics)
-    unpriced = [
-        isin
+    for ticker in held_tickers:
+        fetcher.fetch(ticker)  # before any conversion waits for the ECB rate
+    usable = {
+        isin: _with_history(fetcher, config.instruments[isin], ticker_by_isin[isin], config)
         for isin in held
-        if not _has_prices(
-            fetcher, config.instruments[isin], ticker_by_isin[isin], config.model.proxy_extension
-        )
-    ]
+    }
+    config = config.model_copy(
+        update={
+            "instruments": {**config.instruments, **{i: c for i, c in usable.items() if c}},
+        }
+    )
+    unpriced = {
+        isin: _fx_gap(fetcher, ticker_by_isin[isin], config)
+        for isin, instrument in usable.items()
+        if instrument is None
+    }
+    configured = config  # with the entries of what is not analysed, for the keys that name it
     raw, config, left_out_value = _leave_out(raw, config, unpriced, diagnostics)
     portfolio = classify(raw, config, diagnostics)
 
-    isin_by_ticker, ticker_by_isin = _ticker_maps(config)
     fund_values_isin = fund_values(portfolio)
+    # From here on only the positions analysed: any other entry could share its
+    # ticker with one of them, and describe it in its place.
+    config = config.model_copy(
+        update={"instruments": {isin: config.instruments[isin] for isin in fund_values_isin}}
+    )
+    isin_by_ticker, ticker_by_isin = _ticker_maps(config, fund_values_isin)
+    _refuse_shared_tickers(ticker_by_isin)
     tickers = [ticker_by_isin[isin] for isin in fund_values_isin]
     values = {ticker_by_isin[isin]: v for isin, v in fund_values_isin.items()}
     bond_vals = portfolio_bond_values(portfolio)
@@ -345,37 +411,49 @@ def run_analysis(
     equity_share = equity_total / total_value if total_value else 0.0
 
     bounds_isin = derive_bounds(fund_values_isin, config)
+    _check_bounds(bounds_isin, config, diagnostics)
     bounds = {ticker_by_isin[isin]: b for isin, b in bounds_isin.items()}
-    cash_like = {t for t, cfg in config.instruments.items() if cfg.cash_like}
-    cash_like_tickers = {ticker_by_isin[i] for i in cash_like if i in ticker_by_isin}
+    cash_like_tickers = {ticker_by_isin[i] for i, c in config.instruments.items() if c.cash_like}
 
     proxies = {t: config.instruments[isin_by_ticker[t]].proxy for t in tickers}
     fallbacks = {t: config.instruments[isin_by_ticker[t]].proxy_fallback for t in tickers}
 
     stage("Building the 10-year price panel")
     model = config.model
-    panel_10y = model_panel(
+    # Built once, after the proxy extension: both panels cut it, and the start
+    # of each series tells which position shortens the common history.
+    extended, _sources = build_extended_panel(
         tickers,
-        years=model.history_years,
-        fetch=fetcher.get_eur,
-        proxies=proxies,
-        fallbacks=fallbacks,
+        fetcher.get_eur,
+        proxies,
+        fallbacks,
+        interval="1d",
         min_months_direct=model.min_months_direct,
         use_extension=model.proxy_extension,
         diagnostics=diagnostics,
     )
+    if extended is None:
+        raise RuntimeError("No prices available (data source unreachable?)")
+    _check_overlap(extended, model.history_years)
+    panel_10y = model_panel(extended, years=model.history_years)
     weekly_10y, freq_10y = estimation_panel(panel_10y, weekly=model.weekly_covariance)
+    if (weekly_10y.nunique() == 1).all():  # every share of the risk would be 0 / 0
+        raise ValueError(
+            "the prices of the positions never change in their common history, so their risk"
+            " cannot be measured: check the listings (`ticker:`)"
+        )
 
     stage("Building the full-history price panel")
-    panel_full = model_panel(
-        tickers,
-        years=None,
-        fetch=fetcher.get_eur,
-        proxies=proxies,
-        fallbacks=fallbacks,
-        min_months_direct=model.min_months_direct,
-        use_extension=model.proxy_extension,
-        diagnostics=diagnostics,
+    panel_full = model_panel(extended, years=None)
+    _warn_short_histories(
+        extended,
+        panel_full,
+        values,
+        total_value,
+        isin_by_ticker,
+        portfolio,
+        model.history_years,
+        diagnostics,
     )
     weekly_full, freq_full = estimation_panel(panel_full, weekly=model.weekly_covariance)
 
@@ -442,15 +520,38 @@ def run_analysis(
     last_prices = {
         isin: _last_close(fetcher, ticker_by_isin.get(isin, "")) for isin in fund_values_isin
     }
+    _warn_not_converted(
+        fetcher,
+        portfolio,
+        last_prices,
+        ticker_by_isin,
+        config.sources.ticker_currency_overrides,
+        diagnostics,
+    )
     price_sources = {
         isin: fetcher.price_source_by_ticker.get(t, "")
         for isin, t in ((i, ticker_by_isin[i]) for i in fund_values_isin)
     }
     mtm_isin = mark_to_market(portfolio, last_prices, diagnostics, price_sources)
     current_values = {ticker_by_isin[isin]: v for isin, v in mtm_isin.items()}
-    views = _resolve_views(config, ticker_by_isin, diagnostics)
+    views = _resolve_views(configured, ticker_by_isin, diagnostics)
     bl_cfg = model.black_litterman
-    benchmark_ticker = _benchmark_ticker(config, bl_cfg.benchmark, ticker_by_isin)
+    benchmark_ticker = None
+    if bl_cfg.benchmark is not None:
+        benchmark_ticker = _ticker_for_key(
+            configured, bl_cfg.benchmark, ticker_by_isin, diagnostics
+        )
+    if (
+        bl_cfg.prior == "capm"
+        and benchmark_ticker is None
+        and not _said_ambiguous(bl_cfg.benchmark, diagnostics)
+    ):
+        diagnostics.warn(
+            "bl_benchmark_not_held",
+            f"The benchmark of the Black-Litterman prior, {bl_cfg.benchmark}, is not among the"
+            " positions analysed: the prior starts from the current weights instead",
+            benchmark=bl_cfg.benchmark,
+        )
     bl = black_litterman.optimise(
         weekly_10y,
         bounds,
@@ -540,16 +641,17 @@ def run_analysis(
         tickers,
         isin_by_ticker,
         cash_yields,
+        lambda key: _ticker_for_key(configured, key, ticker_by_isin, diagnostics),
         diagnostics,
     )
 
-    stage("Looking through the funds")
+    stage("Looking through the holdings")
     lookthrough = run_lookthrough(
         config,
         values,
         total_value,
         isin_by_ticker,
-        benchmark=_benchmark_ticker(config, model.black_litterman.benchmark, ticker_by_isin),
+        benchmark=benchmark_ticker,
         fetched=fund_holdings,
         diagnostics=diagnostics,
     )
@@ -586,10 +688,66 @@ def run_analysis(
         lookthrough=lookthrough,
         diagnostics=diagnostics,
         left_out_value=left_out_value,
+        stocks=frozenset(t for t in tickers if _is_stock(config, isin_by_ticker, t)),
+        model_history=HistoryWindow.of(panel_10y),
+        full_history=HistoryWindow.of(panel_full),
     )
 
 
 # ------------------------------------------------------------------ helpers
+def _warn_short_histories(
+    extended: pd.DataFrame,
+    panel_full: pd.DataFrame,
+    values: Mapping[str, float],
+    total_value: float,
+    isin_by_ticker: Mapping[str, str],
+    portfolio: Portfolio,
+    history_years: int,
+    diagnostics: Diagnostics,
+) -> None:
+    """A warning for each position whose late first price cuts the history
+    every position is measured on (see :func:`~portfolio_xray.prices.panel.short_histories`).
+
+    The start is the one after the proxy extension: a young fund with a proxy
+    is measured from the proxy's start, one without from its own. It is told
+    apart from the start of the common history, which the latest position sets.
+    """
+    names = {p.isin: p.name for p in portfolio.positions}
+    window = HistoryWindow.of(panel_full)
+    end = pd.Timestamp(panel_full.index[-1])
+    for cut in short_histories(history_starts(extended), end):
+        without = HistoryWindow(cut.start_without.date(), window.end)
+        isin = isin_by_ticker.get(cut.ticker, "")
+        share = values.get(cut.ticker, 0.0) / total_value if total_value else 0.0
+        code = "history_cut_short_together" if cut.together else "history_cut_short"
+        together = f" and without {', '.join(cut.together)}" if cut.together else ""
+        diagnostics.warn(
+            code,
+            f"{names.get(isin) or cut.ticker} ({cut.ticker}, {share:.1%} of the portfolio) has "
+            f"prices only from {cut.start.date()}. The common history of all positions starts on "
+            f"{window.start}: covariance, drawdown and rolling windows rest on "
+            f"{window.months:.0f} months. Without it{together} the history would start on "
+            f"{without.start} ({without.months:.0f} months). The optimisations use at most the "
+            f"last {history_years} years of it.",
+            ticker=cut.ticker,
+            isin=isin,
+            name=names.get(isin) or cut.ticker,
+            weight=f"{share:.1%}",
+            start=cut.start.date().isoformat(),
+            common_start=window.start.isoformat(),
+            start_without=without.start.isoformat(),
+            months=f"{window.months:.0f}",
+            months_without=f"{without.months:.0f}",
+            together=list(cut.together),
+            years=history_years,
+        )
+
+
+def _is_stock(config: AppConfig, isin_by_ticker: Mapping[str, str], ticker: str) -> bool:
+    instrument = config.instruments.get(isin_by_ticker.get(ticker, ticker))
+    return instrument is not None and instrument.is_stock
+
+
 def _equity_values(config: AppConfig, values: dict[str, float]) -> dict[str, float]:
     """The fund positions that are looked through: not the cash-like funds,
     nor those known to hold bonds, commodities or anything but equity."""
@@ -615,17 +773,31 @@ def fetch_fund_holdings(
     get: HttpGet = http_get,
     now: Callable[[], datetime] = datetime.now,
     diagnostics: Diagnostics | None = None,
+    profiles: Callable[[str, Sequence[str]], StockProfile | None] | None = None,
 ) -> list[FundInput]:
     """The holdings of every looked-through fund (empty when the look-through
     is disabled). Shared by the currency exposure and :func:`run_lookthrough`
-    so nothing is downloaded twice."""
+    so nothing is downloaded twice. A single stock is looked through as
+    itself, from its company profile (``profiles``, by default Yahoo's,
+    cached next to the holdings; see :mod:`portfolio_xray.lookthrough.stocks`)."""
     cfg = config.model.lookthrough
     if not cfg.enabled:
         return []
     funds: list[FundInput] = []
+    if profiles is None:
+        profiles = CachedProfiles(Path(cfg.holdings_dir) / "stocks.json", cfg.cache_days)
     for ticker, value in _equity_values(config, values).items():
         isin = isin_by_ticker.get(ticker, ticker)
         instrument = config.instruments.get(isin)
+        if instrument is not None and instrument.is_stock and not instrument.holdings_sources:
+            # a stock holds itself (a holdings file the user configured still wins)
+            listings = [ticker, *instrument.ticker_alternatives]
+            profile = profiles(isin, listings)
+            name = instrument.label or ticker
+            funds.append(
+                FundInput(ticker, value, stock_holdings(ticker, isin, name, profile, diagnostics))
+            )
+            continue
         held = holdings_for_instrument(
             ticker,
             isin,
@@ -635,7 +807,8 @@ def fetch_fund_holdings(
             get=get,
             now=now,
             reject_countries=instrument.holdings_reject_countries if instrument else (),
-            use_default_chain=True,
+            # etfcompare knows funds only
+            use_default_chain=instrument is None or not instrument.is_stock,
             diagnostics=diagnostics,
         )
         funds.append(FundInput(ticker, value, held))
@@ -698,7 +871,9 @@ def run_lookthrough(
         )
         return None
 
-    companies = by_company(rows)
+    # a stock is not a fund: it has no overlap with the funds, only companies in common
+    stocks = {t for t in values if _is_stock(config, isin_by_ticker, t)}
+    companies = by_company(rows, stocks)
     concentration = concentration_metrics(
         values,
         rows,
@@ -707,7 +882,7 @@ def run_lookthrough(
         highlight_patterns=cfg.highlight_group.patterns,
         benchmark=benchmark,
     )
-    pairs, _ = pairwise_overlap(rows)
+    pairs, _ = pairwise_overlap(rows[~rows["fund"].isin(stocks)])
     return LookthroughSection(
         rows=rows,
         coverage=coverage,
@@ -716,7 +891,8 @@ def run_lookthrough(
         concentration=concentration,
         pairs=pairs,
         venn=venn_geometry(pairs),
-        overlap=overlap_summary(rows),
+        overlap=overlap_summary(rows, stocks),
+        direct=held_directly_and_in_funds(rows, stocks),
     )
 
 
@@ -736,6 +912,7 @@ def infer_configuration(
         overrides_from_config(config),
         cache_file=_ticker_cache(config),
         diagnostics=diagnostics,
+        types=types_from_config(config),
     )
     lookthrough = config.model.lookthrough
     facts = CachedFacts(
@@ -771,6 +948,7 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
         overrides_from_config(config),
         cache_file=_ticker_cache(config),
         diagnostics=Diagnostics(),
+        types=types_from_config(config),
     )
     tickers: dict[str, str] = {}
     to_resolve: list[str] = []
@@ -788,8 +966,11 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
     last: dict[str, _Quote | None] = {}
     if tickers:
         isin_by_ticker = {t: i for i, t in tickers.items()}
-        instruments = {i: InstrumentConfig(ticker=t) for i, t in tickers.items()}
-        known = config.model_copy(update={"instruments": {**instruments, **config.instruments}})
+        instruments = {
+            i: with_listing(config.instruments.get(i) or InstrumentConfig(), i, t, resolver)
+            for i, t in tickers.items()
+        }
+        known = config.model_copy(update={"instruments": {**config.instruments, **instruments}})
         fetcher = _build_sources(known, list(isin_by_ticker), isin_by_ticker, as_of, Diagnostics())
         overrides = config.sources.ticker_currency_overrides
         last = {i: _last_price_in_eur(fetcher, t, overrides) for i, t in tickers.items()}
@@ -845,28 +1026,104 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
     )
 
 
-def _has_prices(
-    fetcher: SeriesFetcher, instrument: InstrumentConfig, ticker: str, use_proxy: bool
-) -> bool:
-    """A fund can be analysed from its own prices or from those of its proxy."""
-    names: list[str | None] = [ticker]
-    if use_proxy and instrument.proxy:
-        names += [instrument.proxy, instrument.proxy_fallback]
-    for name in names:
-        if name is None:
-            continue
-        series = fetcher.get(name, period="max", interval="1d")
-        if series is not None and len(series) >= MIN_PRICES:
-            return True
-    return False
+def _with_history(
+    fetcher: SeriesFetcher, instrument: InstrumentConfig, ticker: str, config: AppConfig
+) -> InstrumentConfig | None:
+    """``instrument`` when it can be analysed, else ``None``.
+
+    What counts is the series the panel will use: in euro, as the exchange rate
+    may cover only a part of the prices, and after the proxy extension. When
+    the proxy itself has too little history its fallback takes its place, in
+    the configuration returned.
+    """
+    model = config.model
+    options = [instrument]
+    if model.proxy_extension and instrument.proxy_fallback:
+        update = {"proxy": instrument.proxy_fallback, "proxy_fallback": None}
+        options.append(instrument.model_copy(update=update))
+    for option in options:
+        series, _ = extend_with_proxy(
+            ticker,
+            fetcher.get_eur,
+            option.proxy if model.proxy_extension else None,
+            option.proxy_fallback,
+            min_months_direct=model.min_months_direct,
+        )
+        if _usable_days(series) >= MIN_PRICES:
+            return option
+    return None
+
+
+def _usable_days(series: pd.Series | None) -> int:
+    """The days of ``series`` the panel can use."""
+    return 0 if series is None else len(filled_panel(series.to_frame()).dropna())
+
+
+@dataclass(frozen=True)
+class _FxGap:
+    """Prices enough for the analysis, in a currency whose rate covers too few."""
+
+    currency: str
+    days: int
+    """How many days of prices can be converted to euro."""
+
+    def __str__(self) -> str:
+        return f"only {self.days} days of its {self.currency} prices have an exchange rate"
+
+
+def _fx_gap(fetcher: SeriesFetcher, ticker: str, config: AppConfig) -> _FxGap | None:
+    """Why a position without a usable history has none: the exchange rate, or
+    (``None``) the prices themselves."""
+    found = fetcher.fetch(ticker)
+    if found is None or _usable_days(found.series) < MIN_PRICES:
+        return None
+    currency = series_currency(found, config.sources.ticker_currency_overrides)
+    return _FxGap(currency or "unknown", _usable_days(fetcher.get_eur(ticker)))
+
+
+def _check_overlap(extended: pd.DataFrame, years: int) -> None:
+    """Refuse positions that share too few days of prices to be measured
+    together, though each has a history of its own: at least
+    :data:`MIN_PRICES`, as for one position. The days are those of the panel of
+    the optimisations, the last ``years``; the full history has them all."""
+    filled = filled_panel(extended, years=years)
+    days = len(filled.dropna())
+    if days >= MIN_PRICES:
+        return
+    starts = history_starts(extended)
+    ends = {str(t): pd.Timestamp(extended[t].dropna().index[-1]) for t in extended.columns}
+    late, early = max(starts, key=starts.__getitem__), min(ends, key=ends.__getitem__)
+    # days lost between the first and the last common price, by the position at fault
+    lost = filled.loc[starts[late] : ends[early]].isna()
+    if days + int(lost.any(axis=1).sum()) >= MIN_PRICES:
+        gaps = lost.sum()
+        reason = (
+            f"{gaps.idxmax()} has no price on {gaps.max()} days in between (a last price holds"
+            f" for {FILL_DAYS})"
+        )
+    else:
+        reason = (
+            f"{late} has prices only from {starts[late].date()} and {early} only until"
+            f" {ends[early].date()}"
+        )
+    raise ValueError(
+        f"the common history of the positions is too short to analyse: {days} days with a price"
+        f" for each in the last {years} year{'s' if years > 1 else ''}, {MIN_PRICES} are needed."
+        f" {reason}. Set another listing (`ticker:`) or a `proxy:` for one of them, or take it"
+        " out of the file"
+    )
 
 
 def _leave_out(
-    portfolio: Portfolio, config: AppConfig, unpriced: Sequence[str], diagnostics: Diagnostics
+    portfolio: Portfolio,
+    config: AppConfig,
+    unpriced: Mapping[str, _FxGap | None],
+    diagnostics: Diagnostics,
 ) -> tuple[Portfolio, AppConfig, float]:
     """Drop the positions that cannot be analysed, so that the rest still is.
 
-    These are the funds without prices and, when the configuration tolerates
+    These are the funds without prices (``unpriced``, with the gap in the
+    exchange rate when that is the reason) and, when the configuration tolerates
     them (``portfolio.unknown_isin: warn``), the lines nothing describes.
     Returns the portfolio and configuration without them, and their value:
     it leaves the total too, rather than passing for cash.
@@ -876,6 +1133,23 @@ def _leave_out(
             continue
         ticker = config.instruments[p.isin].ticker
         size = position_size(p, portfolio.total_value)
+        if (gap := unpriced[p.isin]) is not None:
+            diagnostics.warn(
+                "fund_without_fx_history",
+                f"{p.isin} ({p.name}), EUR {size['value']} ({size['share']} of the portfolio):"
+                f" the prices of {ticker} are in {gap.currency} and the exchange rate covers only"
+                f" {gap.days} days of them ({MIN_PRICES} are needed), so it is left out; set a"
+                " listing in another currency (`ticker:`) or a `proxy:` under `instruments:` to"
+                " include it",
+                isin=p.isin,
+                name=p.name,
+                ticker=ticker,
+                currency=gap.currency,
+                days=gap.days,
+                needed=MIN_PRICES,
+                **size,
+            )
+            continue
         diagnostics.warn(
             "fund_without_prices",
             f"{p.isin} ({p.name}), EUR {size['value']} ({size['share']} of the portfolio):"
@@ -901,7 +1175,10 @@ def _leave_out(
     if not sleeve:
         raise ValueError(
             "no usable price history for any fund: "
-            + ", ".join(f"{p.name} ({p.isin})" for p in left)
+            + ", ".join(
+                f"{p.name} ({p.isin}" + (f", {gap})" if (gap := unpriced.get(p.isin)) else ")")
+                for p in left
+            )
             + ". Set another listing in the configuration (ticker_alternatives) or a proxy."
         )
     config = config.model_copy(update={"instruments": instruments})
@@ -932,8 +1209,7 @@ def _rebound(config: AppConfig, sleeve: dict[str, float], diagnostics: Diagnosti
     config = with_bounds(inferred & set(sleeve), config)
     if config.model.bounds_mode != "fixed":
         return config
-    bounds = derive_bounds(sleeve, config).values()
-    if sum(lo for lo, _ in bounds) <= 1.0 + 1e-9 and sum(hi for _, hi in bounds) >= 1.0 - 1e-9:
+    if feasible(derive_bounds(sleeve, config).values()):
         return config
     delta = f"{config.model.bounds_delta:.0%}"
     diagnostics.warn(
@@ -943,6 +1219,34 @@ def _rebound(config: AppConfig, sleeve: dict[str, float], diagnostics: Diagnosti
         delta=delta,
     )
     return with_bounds(set(sleeve), config)
+
+
+def _check_bounds(
+    bounds: Mapping[str, tuple[float, float]], config: AppConfig, diagnostics: Diagnostics
+) -> None:
+    """Refuse bounds no allocation can meet, before the optimisers do.
+
+    These are the bounds in use: those of the positions analysed, inferred ones
+    included, with the money market held at its weight. The user's own are
+    never changed here; the error says which ones leave no room.
+    """
+    if feasible(bounds.values()):
+        return
+    inferred = {str(d.context["isin"]) for d in diagnostics if d.code == "instrument_inferred"}
+    lines = []
+    for isin, (lo, hi) in bounds.items():
+        instrument = config.instruments[isin]
+        if instrument.cash_like and config.model.money_market_fixed_weight:
+            origin = "money market, held at its weight"
+        else:
+            origin = "from its current weight" if isin in inferred else "configured"
+        lines.append(f"\n  - {isin} ({instrument.ticker}): {lo:.1%} to {hi:.1%}, {origin}")
+    low, high = (sum(b[side] for b in bounds.values()) for side in (0, 1))
+    raise ConfigError(
+        f"the bounds of the positions analysed cannot be met: minimums sum to {low:.0%}, maximums"
+        f" to {high:.0%} (need min <= 100% <= max). Change `bounds:` under `instruments:`, or set"
+        " `model.bounds_mode: weight_pm` to use the current weights:" + "".join(lines)
+    )
 
 
 def _ticker_cache(config: AppConfig) -> Path:
@@ -964,7 +1268,8 @@ def _currency_map(
 ) -> dict[str, dict[str, float]]:
     """Currency exposure per ticker.
 
-    In this order: the configured ``currency_exposure``; the currency the
+    In this order: the configured ``currency_exposure``; for a single stock,
+    the currency of the company's country; the currency the
     fund describes itself in (:func:`~portfolio_xray.instruments.currency.
     fund_currency`: a hedge in its name, the currency of a bond or
     money-market focus, the dollar of commodities); the countries of the
@@ -981,6 +1286,11 @@ def _currency_map(
         if instrument.currency_exposure:
             out[t] = instrument.currency_exposure
             continue
+        frame = frames.get(t)
+        if instrument.is_stock and frame is not None and not frame.empty:
+            # a company's currency is that of its country, as inside the funds
+            out[t] = exposure_from_holdings(frame)
+            continue
         own = (names or {}).get(isin)
         described = fund_currency(
             tuple(n for n in (own, instrument.name, instrument.label) if n),
@@ -992,7 +1302,6 @@ def _currency_map(
             out[t] = {described.currency: 1.0}
             _note_fund_currency(diagnostics, t, own or instrument.label or t, described, instrument)
             continue
-        frame = frames.get(t)
         if frame is not None and not frame.empty:
             out[t] = exposure_from_holdings(frame)
             diagnostics.info(
@@ -1011,6 +1320,7 @@ def _currency_map(
                     ticker=t,
                 )
                 continue
+            currency = SUBUNITS.get(currency, (currency, 1.0))[0]
             out[t] = {currency: 1.0}
             diagnostics.warn(
                 "currency_assumed_quote",
@@ -1056,20 +1366,37 @@ def _resolve_as_of(as_of: date | None, portfolio: Portfolio) -> date:
     return date.today()
 
 
-def _ticker_maps(config: AppConfig) -> tuple[dict[str, str], dict[str, str]]:
-    """``(isin_by_ticker, ticker_by_isin)`` for every configured instrument
-    that has an explicit ticker. An instrument without one is not supported
-    by this pipeline yet (no live OpenFIGI wiring): raises a clear error."""
+def _ticker_maps(config: AppConfig, held: Collection[str]) -> tuple[dict[str, str], dict[str, str]]:
+    """``(isin_by_ticker, ticker_by_isin)`` for the configured instruments with
+    a ticker. A ``held`` one without is an error, as it cannot be priced; any
+    other is an entry the portfolio does not use, such as a stock sold since."""
     ticker_by_isin: dict[str, str] = {}
     for isin, cfg in config.instruments.items():
         if cfg.ticker is None:
+            if isin not in held:
+                continue
             raise ValueError(
                 f"{isin}: no ticker configured and none could be resolved from the ISIN;"
                 " add `ticker:` to its instrument entry"
             )
         ticker_by_isin[isin] = cfg.ticker
-    isin_by_ticker = {t: i for i, t in ticker_by_isin.items()}
-    return isin_by_ticker, ticker_by_isin
+    # held last: an entry left from a former ISIN does not take over its ticker
+    by_use = sorted(ticker_by_isin, key=lambda isin: isin in held)
+    return {ticker_by_isin[isin]: isin for isin in by_use}, ticker_by_isin
+
+
+def _refuse_shared_tickers(ticker_by_isin: Mapping[str, str]) -> None:
+    """Two positions analysed on one ticker: every result is by ticker, so one
+    would hide the other."""
+    isins: dict[str, list[str]] = {}
+    for isin, ticker in ticker_by_isin.items():
+        isins.setdefault(ticker, []).append(isin)
+    shared = [f"{t} ({', '.join(same)})" for t, same in isins.items() if len(same) > 1]
+    if shared:
+        raise ValueError(
+            f"positions with the same ticker cannot be told apart: {'; '.join(shared)}. Set"
+            " another `ticker:` for one of them, or make them one line of the file"
+        )
 
 
 def _build_sources(
@@ -1086,19 +1413,29 @@ def _build_sources(
         for t in tickers
         if config.instruments[isin_by_ticker[t]].ticker_alternatives
     }
-    yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives)
-    justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if isin_by_ticker else None
+    # justETF lists funds: a single stock is priced on Yahoo only, and only on
+    # the listings of its own ISIN
+    stocks = {
+        t
+        for t, isin in isin_by_ticker.items()
+        if isin in config.instruments and config.instruments[isin].is_stock
+    }
+    yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives, stocks=stocks)
+    funds = set(isin_by_ticker) - stocks
+    justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if funds else None
     ecb = None
     if config.sources.fx_from_ecb:
         cache = Path(config.model.lookthrough.holdings_dir) / "eurusd.csv"
         ecb = EcbFxProvider(diagnostics=diagnostics, cache_file=cache)
         ecb.start()  # slow download: overlap it with the price fetches
-    sources = config.sources.etf_price_sources if isin_by_ticker else ("yahoo",)
+    sources = config.sources.etf_price_sources if funds else ("yahoo",)
     return SeriesFetcher(
         sources=sources,
         yahoo=yahoo,
         justetf=justetf,
         isin_by_ticker=isin_by_ticker,
+        yahoo_only=stocks,
+        stocks=stocks,
         spike_threshold=config.model.spike_threshold,
         diagnostics=diagnostics,
         to_eur=eur_converter(
@@ -1106,6 +1443,7 @@ def _build_sources(
             config.sources.ticker_currency_overrides,
             diagnostics,
             enabled=config.model.proxies_in_eur,
+            cross_rate=lambda currency, interval: _yahoo_rate(yahoo, currency, interval),
         ),
     )
 
@@ -1116,32 +1454,63 @@ def eur_converter(
     diagnostics: Diagnostics,
     *,
     enabled: bool = True,
+    cross_rate: Callable[[str, Interval], pd.Series | None] | None = None,
 ) -> ToEur:
     """The conversion :meth:`SeriesFetcher.get_eur` applies to every series.
 
     The currency is the one the series was served in
     (:func:`~portfolio_xray.prices.fx.series_currency`); ``eurusd_rate`` is
     asked for the EUR/USD rate once per interval, and only when a dollar
-    series needs it. Currencies other than USD are left as they are, with a
-    note (see :func:`~portfolio_xray.prices.fx.to_eur`).
+    series needs it. A series in another currency is converted with
+    ``cross_rate(currency, interval)``, the rate in units per euro, asked once
+    per currency and interval (see :func:`~portfolio_xray.prices.fx.cross_to_eur`);
+    without ``cross_rate`` it is left as it is, with a note (see
+    :func:`~portfolio_xray.prices.fx.to_eur`).
+
+    With ``strict`` the result is an amount in euro or ``None``: a series with
+    no rate or no known currency is refused, and ``enabled`` (a choice about
+    the returns) does not apply.
     """
     rates: dict[Interval, pd.Series | None] = {}
+    crosses: dict[tuple[str, Interval], pd.Series | None] = {}
     seen: set[str] = set()
 
-    def to_eur(found: PriceSeries, interval: Interval) -> pd.Series:
+    def to_eur(found: PriceSeries, interval: Interval, *, strict: bool = False) -> pd.Series | None:
         currency = series_currency(found, overrides)
+        convert = enabled or strict
+        if strict and (currency is None or (cross_rate is None and currency not in ("EUR", "USD"))):
+            return None
+        if convert and cross_rate is not None and currency not in (None, "EUR", "USD"):
+            assert currency is not None
+            base = SUBUNITS.get(currency, (currency, 1.0))[0]
+            key = (base, interval)
+            if base != "EUR" and key not in crosses:
+                crosses[key] = valid_rate(cross_rate(base, interval))
+            rate = crosses.get(key)
+            if strict and base != "EUR" and rate is None:
+                return None
+            return cross_to_eur(
+                found.series.copy(),
+                found.resolved_symbol or found.symbol,
+                currency,
+                rate,
+                diagnostics,
+                seen,
+            )
         fx = None
-        if enabled and currency == "USD":
+        if convert and currency == "USD":
             if interval not in rates:
-                rates[interval] = eurusd_rate(interval)
+                rates[interval] = valid_rate(eurusd_rate(interval))
             fx = rates[interval]
+            if strict and fx is None:
+                return None
         result = fx_to_eur(
             found.series.copy(),
             found.resolved_symbol or found.symbol,
             fx,
             overrides,
             diagnostics,
-            enabled,
+            convert,
             seen,
             currency=currency,
         )
@@ -1149,6 +1518,12 @@ def eur_converter(
         return result
 
     return to_eur
+
+
+def _yahoo_rate(yahoo: YahooProvider, currency: str, interval: Interval) -> pd.Series | None:
+    """Yahoo's ``EUR<currency>=X`` (units of ``currency`` per euro), as served."""
+    found = yahoo.fetch(yahoo_rate_symbol(currency), "max", interval)
+    return None if found is None or len(found.series) == 0 else found.series
 
 
 def _money_market_yields(
@@ -1174,10 +1549,6 @@ def _money_market_yields(
     return out
 
 
-#: Yahoo codes of a price in hundredths of a currency: (currency, divisor).
-_SUBUNITS: dict[str, tuple[str, float]] = {"GBp": ("GBP", 100.0), "GBX": ("GBP", 100.0)}
-
-
 @dataclass(frozen=True)
 class _Quote:
     """The last market price of a fund."""
@@ -1193,41 +1564,65 @@ def _last_price_in_eur(
 ) -> _Quote | None:
     """The last close of ``ticker`` and its value in euro; ``None`` without a price.
 
-    The close as served, converted once from the currency it is in (see
-    :func:`~portfolio_xray.prices.fx.series_currency`): a justETF price or a
-    euro listing as it is; pence (``GBp``) divided by 100 into pounds first;
-    any other currency at the last Yahoo ``EUR<currency>=X`` rate. The value
-    in euro is ``None`` when that rate is not available or the currency is not
-    known.
+    The value is that of :func:`_last_close`, so a typed position is worth what
+    the models will read; the currency is the one the close was served in (see
+    :func:`~portfolio_xray.prices.fx.series_currency`), to say which rate is
+    missing.
     """
     found = fetcher.fetch(ticker, "max", "1d")
     if found is None or len(found.series) == 0:
         found = fetcher.fetch(ticker, "5d", "1d")
-    if found is None or len(found.series) == 0:
+    if found is None or len(found.series) == 0 or not _is_price(found.series.iloc[-1]):
         return None
-    currency = series_currency(found, overrides)
-    if currency is None:
-        return _Quote(None, None)
-    base, divisor = _SUBUNITS.get(currency, (currency, 1.0))
-    price = float(found.series.iloc[-1]) / divisor
-    if base == "EUR":
-        return _Quote(price, currency)
-    rates = fetcher.get(f"EUR{base}=X", "1mo", "1d")
-    if rates is None or len(rates) == 0 or not float(rates.iloc[-1]) > 0:
-        return _Quote(None, currency)
-    return _Quote(price / float(rates.iloc[-1]), currency)
+    return _Quote(_last_close(fetcher, ticker), series_currency(found, overrides))
 
 
 def _last_close(fetcher: SeriesFetcher, ticker: str) -> float | None:
-    """The last close of ``ticker``, in euro."""
+    """The last close of ``ticker``, in euro; ``None`` without a price or
+    without the rate to convert it: a price in another currency is no value,
+    and neither is one that is not a finite number above zero."""
     if not ticker:
         return None
-    series = fetcher.get_eur(ticker, "max", "1d")
+    series = fetcher.get_eur(ticker, "max", "1d", strict=True)
     if series is None or len(series) == 0:
-        series = fetcher.get_eur(ticker, "5d", "1d")
+        series = fetcher.get_eur(ticker, "5d", "1d", strict=True)
     if series is None or len(series) == 0:
         return None
-    return float(series.iloc[-1])
+    last = float(series.iloc[-1])
+    return last if _is_price(last) else None
+
+
+def _is_price(value: float) -> bool:
+    return isfinite(value) and value > 0
+
+
+def _warn_not_converted(
+    fetcher: SeriesFetcher,
+    portfolio: Portfolio,
+    last_prices: Mapping[str, float | None],
+    ticker_by_isin: Mapping[str, str],
+    overrides: Mapping[str, str] | None,
+    diagnostics: Diagnostics,
+) -> None:
+    """A warning for each position with a market price that is not in euro and
+    cannot be converted: it keeps the value it had."""
+    for p in portfolio.funds:
+        ticker = ticker_by_isin[p.isin]
+        found = None if last_prices.get(p.isin) is not None else fetcher.fetch(ticker, "max", "1d")
+        if found is None or len(found.series) == 0 or not _is_price(found.series.iloc[-1]):
+            continue
+        currency = series_currency(found, overrides) or "unknown"
+        diagnostics.warn(
+            "market_price_not_converted",
+            f"{p.name} ({ticker}): its market price is in {currency} and cannot be converted to"
+            f" euro, so the position keeps its value of EUR {p.value:,.2f}, not updated to"
+            " the market.",
+            isin=p.isin,
+            name=p.name,
+            ticker=ticker,
+            currency=currency,
+            value=f"{p.value:,.2f}",
+        )
 
 
 #: Below this yield (the low end of the usual YTM bracket) the bond is days
@@ -1287,14 +1682,16 @@ def _reconcile_bonds(
 
 
 def _resolve_views(
-    config: AppConfig, ticker_by_isin: dict[str, str], diagnostics: Diagnostics
+    config: AppConfig, ticker_by_isin: Mapping[str, str], diagnostics: Diagnostics
 ) -> list[ResolvedView]:
+    """The views on the positions analysed (``ticker_by_isin``); one on
+    anything else has no return to move and is dropped, with a warning."""
     views: list[ResolvedView] = []
     for v in config.views:
-        asset_isin = config.resolve_key(v.asset)
-        if asset_isin is None or asset_isin not in ticker_by_isin:
+        asset = _ticker_for_key(config, v.asset, ticker_by_isin, diagnostics)
+        if asset is None:
+            _view_not_held(v.asset, diagnostics)
             continue
-        asset = ticker_by_isin[asset_isin]
         if v.benchmark is None:
             views.append(
                 ResolvedView(
@@ -1302,10 +1699,11 @@ def _resolve_views(
                 )
             )
             continue
-        bench_isin = config.resolve_key(v.benchmark)
-        if bench_isin is None or bench_isin not in ticker_by_isin:
+        benchmark = _ticker_for_key(config, v.benchmark, ticker_by_isin, diagnostics)
+        if benchmark is None:
+            _view_not_held(v.benchmark, diagnostics)
             continue
-        if bench_isin == asset_isin:
+        if benchmark == asset:
             # Long and short on one fund would read as a negative absolute view.
             diagnostics.warn(
                 "bl_view_same_benchmark",
@@ -1316,7 +1714,7 @@ def _resolve_views(
             continue
         views.append(
             ResolvedView(
-                assets=(asset, ticker_by_isin[bench_isin]),
+                assets=(asset, benchmark),
                 expected_return=v.expected_return,
                 confidence=v.confidence,
             )
@@ -1324,15 +1722,41 @@ def _resolve_views(
     return views
 
 
-def _benchmark_ticker(
-    config: AppConfig, benchmark_key: str | None, ticker_by_isin: dict[str, str]
+def _view_not_held(key: str, diagnostics: Diagnostics) -> None:
+    if _said_ambiguous(key, diagnostics):
+        return
+    diagnostics.warn(
+        "bl_view_not_held",
+        f"Black-Litterman view ignored: {key} is not among the positions analysed",
+        asset=key,
+    )
+
+
+def _ticker_for_key(
+    config: AppConfig, key: str, ticker_by_isin: Mapping[str, str], diagnostics: Diagnostics
 ) -> str | None:
-    if benchmark_key is None:
-        return None
-    isin = config.resolve_key(benchmark_key)
-    if isin is None or isin not in ticker_by_isin:
-        return None
-    return ticker_by_isin[isin]
+    """The ticker of the position analysed (``ticker_by_isin``) that ``key``, an
+    ISIN or a ticker with or without its suffix, stands for; ``None`` when there
+    is none, or more than one, which is said.
+
+    ``config`` has the entries of what is not analysed too: a key that names
+    one of those does not pass to a position that resembles it.
+    """
+    found = sorted({ticker_by_isin[i] for i in config.isins_of(key) if i in ticker_by_isin})
+    if len(found) > 1 and not _said_ambiguous(key, diagnostics):
+        candidates = ", ".join(found)
+        diagnostics.warn(
+            "ticker_ambiguous",
+            f"{key} could mean more than one position ({candidates}), so the views, the benchmark"
+            " and the scenarios that use it are not applied. Write the whole ticker or the ISIN.",
+            key=key,
+            candidates=candidates,
+        )
+    return found[0] if len(found) == 1 else None
+
+
+def _said_ambiguous(key: str | None, diagnostics: Diagnostics) -> bool:
+    return any(d.code == "ticker_ambiguous" and d.context["key"] == key for d in diagnostics)
 
 
 def _weekly_log_returns(series: pd.Series | None, min_weeks: int = 2) -> pd.Series | None:
@@ -1443,9 +1867,7 @@ def _run_stress(
     market_series, proxy_series, fallback_series = _beta_series(
         fetcher, stress_cfg.market_proxy, tickers, proxies, fallbacks
     )
-    beta_fallback = {
-        t: config.instruments[isin].beta_fallback for t, isin in _by_ticker(config).items()
-    }
+    beta_fallback = {c.ticker: c.beta_fallback for c in config.instruments.values() if c.ticker}
     betas = estimate_betas(
         tickers, market_series, proxy_series, fallback_series, beta_fallback, cash_like, diagnostics
     )
@@ -1495,11 +1917,6 @@ def _run_stress(
         parametric=parametric,
         factor_sensitivities=factor_sensitivities,
     )
-
-
-def _by_ticker(config: AppConfig) -> dict[str, str]:
-    """ticker -> isin, for configured instruments with a ticker."""
-    return {cfg.ticker: isin for isin, cfg in config.instruments.items() if cfg.ticker}
 
 
 def _fixed_income_rates(
@@ -1659,17 +2076,14 @@ def _run_montecarlo(
     )
 
 
-def _ticker_for_key(config: AppConfig, key: str) -> str | None:
-    isin = config.resolve_key(key)
-    return config.ticker_of(isin) if isin else None
-
-
-def _scenario_by_ticker(config: AppConfig, scenario: FrontierScenario) -> FrontierScenario:
+def _scenario_by_ticker(
+    scenario: FrontierScenario, ticker_for_key: Callable[[str], str | None]
+) -> FrontierScenario:
     """Re-key a hand-written scenario (ISIN, ticker or bare ticker) by ticker;
-    unknown keys are kept as they are so that the scenario is skipped."""
+    keys of nothing analysed are kept as they are so that the scenario is skipped."""
 
     def key(k: str) -> str:
-        return _ticker_for_key(config, k) or k
+        return ticker_for_key(k) or k
 
     return FrontierScenario(
         name=scenario.name,
@@ -1747,6 +2161,7 @@ def _run_frontier(
     tickers: Sequence[str],
     isin_by_ticker: dict[str, str],
     cash_yields: dict[str, float],
+    ticker_for_key: Callable[[str], str | None],
     diagnostics: Diagnostics,
 ) -> FrontierSection:
     model = config.model
@@ -1770,13 +2185,20 @@ def _run_frontier(
     isins = {t: isin_by_ticker[t] for t in tickers}
     gains = position_gains(portfolio, isins)
     rates = tax_rates(config, isins)
-    core = [t for k in config.scenarios.core if (t := _ticker_for_key(config, k)) is not None]
+    core = [t for k in config.scenarios.core if (t := ticker_for_key(k)) is not None]
     cash_like_tickers = {t for t in tickers if config.instruments[isin_by_ticker[t]].cash_like}
     scenarios = frontier.generate_scenarios(values, core, cash_like_tickers)
-    scenarios += [_scenario_by_ticker(config, sc) for sc in config.scenarios.frontier]
+    scenarios += [_scenario_by_ticker(sc, ticker_for_key) for sc in config.scenarios.frontier]
 
     scenario_results: list[ScenarioResult] = []
     for scenario in scenarios:
+        # not a key of nothing held, whose sale is ignored: the whole scenario is unclear
+        if unclear := [
+            k for k in (*scenario.sell, *scenario.buy) if _said_ambiguous(k, diagnostics)
+        ]:
+            info = f"ambiguous tickers: {', '.join(sorted(set(unclear)))}"
+            scenario_results.append(ScenarioResult(scenario.name, None, info))
+            continue
         new_values, info = frontier.apply_scenario(scenario, values)
         if new_values is None:
             scenario_results.append(ScenarioResult(scenario.name, None, info))

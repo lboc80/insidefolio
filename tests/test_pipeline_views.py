@@ -34,3 +34,19 @@ def test_a_view_against_the_same_fund_under_another_name_is_dropped() -> None:
     )
     assert assets == [("QDVE.DE",)]
     assert [d.code for d in diagnostics] == ["bl_view_same_benchmark"]
+
+
+def test_a_view_on_a_fund_no_longer_held_is_dropped_with_a_warning() -> None:
+    config = AppConfig(
+        instruments={**_INSTRUMENTS, "IE00BKM4GZ66": InstrumentConfig()},  # no ticker
+        views=[
+            ViewConfig(asset="EUNL.DE", expected_return=0.08),
+            ViewConfig(asset="QDVE.DE", expected_return=0.08),
+            ViewConfig(asset="EUNL.DE", benchmark="IE00BKM4GZ66", expected_return=0.02),
+        ],
+    )
+    diagnostics = Diagnostics()
+    held = {"IE00B4L5Y983": "EUNL.DE"}
+    assert [v.assets for v in _resolve_views(config, held, diagnostics)] == [("EUNL.DE",)]
+    assert diagnostics.codes() == ["bl_view_not_held"] * 2
+    assert [d.context["asset"] for d in diagnostics] == ["QDVE.DE", "IE00BKM4GZ66"]

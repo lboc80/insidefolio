@@ -190,3 +190,46 @@ def test_company_key_ignores_accents() -> None:
     assert company_key("NESTLÉ SA") == company_key("Nestle S.A.") == "NESTLE"
     assert company_key("L'Oréal") == company_key("L'OREAL")
     assert company_key("Société Générale") == "SOCIETE GENERALE"
+
+
+@pytest.mark.parametrize(
+    ("dotted", "plain"),
+    [
+        ("Eni S.p.A.", "ENI SPA"),
+        ("Eni S.p.A", "ENI"),
+        ("Banco Santander, S.A.", "BANCO SANTANDER SA"),
+        ("ASML Holding N.V.", "ASML HOLDING NV"),
+        ("BP p.l.c.", "BP PLC"),
+        ("Siemens A.G.", "SIEMENS AG"),
+    ],
+)
+def test_company_key_reads_dotted_legal_forms(dotted: str, plain: str) -> None:
+    assert company_key(dotted) == company_key(plain)
+
+
+def test_company_key_keeps_initials_and_distinct_companies() -> None:
+    assert company_key("J.M. Smucker Co") == company_key("J M SMUCKER CO") == "J M SMUCKER"
+    assert company_key("A.O. Smith Corp") == "A O SMITH"
+    assert company_key("S&P Global Inc") == "S AND P GLOBAL"
+    assert company_key("Eni S.p.A.") != company_key("Enel S.p.A.")
+    assert company_key("Merck & Co Inc") != company_key("Merck KGaA")
+
+
+@pytest.mark.parametrize(
+    ("yahoo", "gics"),
+    [
+        ("Technology", "Information Technology"),
+        ("Financial Services", "Financials"),
+        ("Consumer Cyclical", "Consumer Discretionary"),
+        ("Consumer Defensive", "Consumer Staples"),
+        ("Healthcare", "Health Care"),
+        ("Basic Materials", "Materials"),
+        ("Communication Services", "Communication Services"),
+        ("Industrials", "Industrials"),
+        ("Energy", "Energy"),
+        ("Utilities", "Utilities"),
+        ("Real Estate", "Real Estate"),
+    ],
+)
+def test_yahoo_sector_names_are_canonical(yahoo: str, gics: str) -> None:
+    assert canonical_sector(yahoo) == gics

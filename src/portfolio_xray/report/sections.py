@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 import pandas as pd
 
+from portfolio_xray.config.draft import left_out
 from portfolio_xray.config.models import AppConfig
 from portfolio_xray.diagnostics import Diagnostic, Diagnostics
 from portfolio_xray.lookthrough.aggregate import by_country, by_sector, match_group
@@ -37,6 +38,7 @@ from portfolio_xray.risk.stress import by_loss
 
 if TYPE_CHECKING:
     from portfolio_xray.pipeline import LookthroughSection, PortfolioAnalysis
+    from portfolio_xray.prices.panel import HistoryWindow
 
 __all__ = [
     "black_litterman",
@@ -51,6 +53,10 @@ __all__ = [
 ]
 
 INERT_SHIFT = 0.05
+
+_HISTORY_CUTS = ("history_cut_short", "history_cut_short_together")
+"""Positions whose late first price cuts the common history: said where the
+figures that rest on it are."""
 
 
 # --------------------------------------------------------------------- helpers
@@ -357,7 +363,7 @@ def efficient_frontier(a: PortfolioAnalysis, config: AppConfig, t: Translator) -
 def risk(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     p = "sections.risk."
     th = config.model.thresholds
-    blocks: list[Block] = []
+    blocks: list[Block] = _callouts(t, [x for x in a.diagnostics if x.code in _HISTORY_CUTS])
     d = a.risk_decomposition
 
     blocks.append(
@@ -624,6 +630,8 @@ def currency(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     rows = [[k, _num(v, 0), _pct(v / a.total_value)] for k, v in ordered]
     rows.append([t("common.total"), _num(mapped, 0), _pct(mapped / a.total_value)])
     metrics = a.currency_metrics
+    # the rates of a line left out are said with the reason it is
+    out = {d.context.get("ticker") for d in left_out(a.diagnostics)} - {None}
     blocks: list[Block] = [
         table(
             [t(p + "currency"), _right(t("common.value_eur")), _right(t(p + "share"))],
@@ -639,7 +647,14 @@ def currency(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
             )
         ),
         Callout(t(p + "note"), "info"),
-        *_callouts(t, [d for d in a.diagnostics if d.code in _CURRENCY_NOTES]),
+        *_callouts(
+            t,
+            [
+                d
+                for d in a.diagnostics
+                if d.code in _CURRENCY_NOTES and d.context.get("ticker") not in out
+            ],
+        ),
         charts.currency_bars(exposure, a.total_value, t),
     ]
     return _section("currency", t, blocks)
@@ -655,7 +670,11 @@ _CURRENCY_NOTES = (
     "currency_assumed_quote",
     "currency_unknown_quote",
     "fx_unsupported_currency",
+    "fx_missing",
+    "fx_rate_missing",
+    "fx_history_truncated",
     "fx_unknown_currency",
+    "market_price_not_converted",
 )
 
 
@@ -729,7 +748,7 @@ def _lookthrough_blocks(
     blocks.append(
         table(
             [
-                t("common.fund"),
+                t("common.position"),
                 _right(t("common.value_eur")),
                 t(p + "source"),
                 _right(t(p + "covered")),
@@ -740,10 +759,10 @@ def _lookthrough_blocks(
                 [
                     r["fund"],
                     _num(float(r["value"]), 0),
-                    r["source"],
+                    t(p + "stock_source") if r["origin"] == "stock" else r["source"],
                     _pct(float(r["covered"]), 0),
                     int(r["count"]),
-                    r["note"],
+                    t(p + "stock_note") if r["origin"] == "stock" else r["note"],
                 ]
                 for r in cov.to_dict("records")
             ],
@@ -832,6 +851,29 @@ def _lookthrough_blocks(
             charts.breakdown_bars(shares, 15, t(p + title), t(p + axis), t, key=f"breakdown-{key}")
         )
 
+    if len(lt.direct):
+        blocks.append(
+            table(
+                [
+                    t(p + "company"),
+                    _right(t(p + "direct_eur")),
+                    _right(t(p + "in_funds_eur")),
+                    t(p + "through"),
+                ],
+                [
+                    [
+                        r["company"],
+                        _num(float(r["direct"]), 0),
+                        _num(float(r["in_funds"]), 0),
+                        r["funds"],
+                    ]
+                    for r in lt.direct.to_dict("records")
+                ],
+                title=t(p + "direct_title"),
+                note=t(p + "direct_note"),
+            )
+        )
+
     if len(lt.pairs):
         blocks += _overlap_blocks(a, lt, m, config, t)
     return blocks
@@ -913,24 +955,32 @@ def conclusions(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Secti
     def eur(v: float | None) -> str:
         return t("common.na") if v is None else f"EUR {v:,.0f}"
 
+    def months(window: HistoryWindow | None, years: int | None = None) -> str:
+        if window is None:
+            return t(p + "history_years", years=years) if years else t("common.na")
+        if years is not None and window.months >= 12 * years - 1:
+            return t(p + "history_years", years=years)
+        return t(p + "history_months", m=f"{window.months:.0f}")
+
     group = m.highlight_group
+    full = months(a.full_history)
     indicators: list[tuple[str, str] | str] = [
         t(
             p + "group_mv",
-            years=config.model.history_years,
+            history=months(a.model_history, config.model.history_years),
             rf=f"{config.model.risk_free_rate:.1%}",
         ),
         (t(p + "mv_return"), pct(m.mv_return)),
         (t(p + "mv_vol"), pct(m.mv_vol)),
         (t(p + "mv_sharpe"), num(m.mv_sharpe)),
-        t(p + "group_current"),
+        t(p + "group_current", history=full),
         (t(p + "current_sharpe"), num(m.current_sharpe)),
         (t(p + "total_vol"), pct(m.total_vol)),
         (t(p + "sleeve_vol"), pct(m.sleeve_vol)),
         t(p + "group_projection"),
         (t(p + "mc_cagr", years=m.mc_horizon_years), pct(m.mc_cagr)),
         (t(p + "mc_cvar5"), eur(m.mc_cvar5)),
-        (t(p + "max_dd", since=m.max_dd_from or "?"), pct(m.max_dd)),
+        (t(p + "max_dd", history=full, since=m.max_dd_from or "?"), pct(m.max_dd)),
         t(p + "group_diversification"),
         (t(p + "enb"), num(m.enb)),
         (t(p + "usd"), pct(m.usd_share)),
@@ -941,14 +991,16 @@ def conclusions(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Secti
             (t(p + "group_equity", group=group), pct(m.highlight_equity)),
             (t(p + "group_benchmark", group=group), pct(m.highlight_benchmark)),
         ]
+    width = max([34, *(len(item[0]) + 2 for item in indicators if not isinstance(item, str))])
     lines: list[str] = []
     for item in indicators:
         if isinstance(item, str):
             lines += ["", item]
         else:
-            lines.append(f"  {item[0]:<34}{item[1]:>14}")
+            lines.append(f"  {item[0]:<{width}}{item[1]:>14}")
 
     blocks: list[Block] = [
+        *_callouts(t, [x for x in a.diagnostics if x.code in _HISTORY_CUTS]),
         Heading(t(p + "indicators"), 2),
         Paragraph(t(p + "indicators_note")),
         Preformatted("\n".join(lines).strip("\n")),

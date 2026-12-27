@@ -115,6 +115,11 @@ class FakeYahoo:
     currencies:
         ``{ticker: currency}`` declared in the history metadata
         (``yfinance.Ticker``); a ticker not here declares none.
+    infos:
+        ``{ticker: profile}`` served as ``yfinance.Ticker(ticker).info`` (a
+        ticker not here answers an empty profile).
+    info_errors:
+        Tickers whose ``info`` raises, like a network error.
     """
 
     market: SyntheticMarket
@@ -125,6 +130,9 @@ class FakeYahoo:
     calls: list[tuple[str, str | None, str]] = field(default_factory=list)
     errors: dict[str, str] = field(default_factory=dict)
     currencies: dict[str, str] = field(default_factory=dict)
+    infos: dict[str, dict[str, Any]] = field(default_factory=dict)
+    info_errors: set[str] = field(default_factory=set)
+    info_calls: list[str] = field(default_factory=list)
     _flaky_seen: dict[str, int] = field(default_factory=dict, init=False, repr=False)
 
     def has(self, ticker: str) -> bool:
@@ -166,17 +174,26 @@ class FakeYahoo:
         return pd.DataFrame(data, index=idx, columns=columns)
 
     def ticker(self, symbol: str) -> _FakeTicker:
-        """Mimic ``yfinance.Ticker`` for the history metadata only."""
-        return _FakeTicker(symbol, self.currencies.get(symbol))
+        """Mimic ``yfinance.Ticker`` for the history metadata and the profile."""
+        return _FakeTicker(symbol, self.currencies.get(symbol), self)
 
 
 @dataclass
 class _FakeTicker:
     symbol: str
     currency: str | None
+    owner: FakeYahoo
 
     def get_history_metadata(self) -> dict[str, Any]:
         return {} if self.currency is None else {"currency": self.currency}
+
+    @property
+    def info(self) -> dict[str, Any]:
+        owner = self.owner
+        owner.info_calls.append(self.symbol)
+        if self.symbol in owner.info_errors:
+            raise ConnectionError(f"{self.symbol}: connection reset")
+        return dict(owner.infos.get(self.symbol, {}))
 
 
 # ------------------------------------------------------------------ HTTP

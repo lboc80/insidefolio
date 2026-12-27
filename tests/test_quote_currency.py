@@ -292,3 +292,16 @@ def test_the_currency_section_says_which_prices_are_not_converted(language: str)
         assert "non vengono convertiti" in pence and "non è nota" in unknown_text
     else:
         assert "not converted" in pence and "not known" in unknown_text
+
+
+@pytest.mark.parametrize("override", ["GBP", "GBp", "GBX"])
+def test_an_exposure_is_in_pounds_never_in_pence(override: str) -> None:
+    from portfolio_xray.config.models import AppConfig, InstrumentConfig
+    from portfolio_xray.pipeline import _currency_map
+
+    isin = "IE00B3XXRP09"
+    config = AppConfig(instruments={isin: InstrumentConfig(ticker="VUSA.L")})
+    sources = config.sources.model_copy(update={"ticker_currency_overrides": {"VUSA.L": override}})
+    config = config.model_copy(update={"sources": sources})
+    out = _currency_map(config, ["VUSA.L"], {"VUSA.L": isin}, [], Diagnostics(), {})
+    assert out["VUSA.L"] == {"GBP": 1.0}

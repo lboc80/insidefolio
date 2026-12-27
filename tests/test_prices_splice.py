@@ -202,3 +202,11 @@ def test_proxy_only_when_there_is_no_direct_history(scenario: ReferenceScenario)
     series, source = extend_with_proxy("NEW.DE", fetch, "XLK", None, "1d", 24)
     assert source == "proxy:XLK" and series is not None
     assert len(series) == len(scenario.market.series("XLK"))
+
+
+def test_a_direct_history_of_one_price_is_only_the_proxy() -> None:
+    days = pd.bdate_range("2024-01-01", periods=5)
+    proxy = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0], index=days)
+    series = {"FUND": pd.Series([7.0], index=days[-1:]), "PROXY": proxy}
+    out, source = extend_with_proxy("FUND", lambda t, p, i: series.get(t), "PROXY", None)
+    assert source == "proxy:PROXY" and out is proxy

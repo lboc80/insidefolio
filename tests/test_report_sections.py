@@ -96,7 +96,7 @@ def test_stress_is_sorted_by_loss_and_has_the_replay(
     losses = [float(r.cells[2].rstrip("%")) for r in results.rows]
     assert losses == sorted(losses)
     assert "2008" in results.rows[0].cells[0]
-    assert "Fund returns in the historical scenarios" in tables(stress)
+    assert "Returns of the positions in the historical scenarios" in tables(stress)
 
 
 def test_monte_carlo_has_one_row_and_one_chart_per_method(

@@ -5,10 +5,10 @@ The in-memory layer is a memo with one entry per
 returns a copy so callers cannot alter the cached data. The disk layer:
 successful series are written as ``date,value``
 CSV files with a JSON sidecar carrying the provenance and the storage time,
-and entries older than the TTL are ignored. A Yahoo entry written before the
-sidecar recorded the currency Yahoo declares (no ``format``, see
-:data:`FORMAT`) is ignored too: its currency was guessed from the exchange
-suffix (``.L`` as USD), so the series is fetched again. The clock is injected so tests
+and entries older than the TTL are ignored. A Yahoo entry written in an older
+format (see :data:`FORMAT`) is ignored too, and the series fetched again: its
+currency may be guessed from the exchange suffix (``.L`` as USD), its prices
+already rescaled. The clock is injected so tests
 can age entries without waiting.
 """
 
@@ -34,7 +34,8 @@ CacheKey = tuple[str, Period, Interval]
 _UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]")
 _TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
 #: Sidecar format. 2: the currency of a Yahoo series is the one Yahoo declares.
-FORMAT = 2
+#: 3: the series of a stock is the one served, not yet rescaled.
+FORMAT = 3
 
 
 def _safe_name(key: CacheKey) -> str:

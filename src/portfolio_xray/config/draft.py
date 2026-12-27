@@ -17,7 +17,12 @@ from portfolio_xray.diagnostics import Diagnostic, Diagnostics
 
 __all__ = ["left_out", "render_draft"]
 
-_LEFT_OUT = ("bond_not_configured", "instrument_unresolved", "fund_without_prices")
+_LEFT_OUT = (
+    "bond_not_configured",
+    "instrument_unresolved",
+    "fund_without_prices",
+    "fund_without_fx_history",
+)
 _DECIMALS = 3
 
 

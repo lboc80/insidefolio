@@ -191,22 +191,26 @@ def _register_sector(canonical: str, *aliases: str) -> None:
         _SECTOR_ALIASES[alias] = canonical
 
 
-for _canonical, _aliases in (
+_SECTOR_TABLE: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "Information Technology",
         ("technology", "it", "tecnologia", "tecnologia dell'informazione", "informatica"),
     ),
-    ("Financials", ("finance", "finanza", "finanziari", "servizi finanziari")),
+    (
+        "Financials",
+        ("finance", "finanza", "finanziari", "servizi finanziari", "financial services"),
+    ),
     ("Health Care", ("healthcare", "sanita'", "sanita", "assistenza sanitaria")),
     (
         "Consumer Discretionary",
-        ("beni voluttuari", "beni di consumo voluttuari"),
+        ("beni voluttuari", "beni di consumo voluttuari", "consumer cyclical"),
     ),
     (
         "Consumer Staples",
         (
             "beni di prima necessita'",
             "beni di consumo di prima necessita'",
+            "consumer defensive",
         ),
     ),
     (
@@ -223,12 +227,13 @@ for _canonical, _aliases in (
         "Industrials",
         ("industria", "prodotti industriali", "industriali", "industria (difesa)"),
     ),
-    ("Materials", ("materiali", "materie prime")),
+    ("Materials", ("materiali", "materie prime", "basic materials")),
     ("Energy", ("energia",)),
     ("Utilities", ("servizi pubblici", "servizi di pubblica utilita'")),
     ("Real Estate", ("immobiliare",)),
-):
-    _register_sector(_canonical, *_aliases)
+)
+for _sector, _sector_aliases in _SECTOR_TABLE:
+    _register_sector(_sector, *_sector_aliases)
 
 for _alias in ("sconosciuta", "sconosciuto", "other", "altro", "", "n.d."):
     _SECTOR_ALIASES[_alias] = UNKNOWN
@@ -238,8 +243,9 @@ _SECTOR_ALIASES[FUNDS_SECTOR.lower()] = FUNDS_SECTOR
 
 def canonical_sector(value: object) -> str:
     """GICS-style English sector name for an issuer-file value (English,
-    Italian or already canonical); missing values give :data:`UNKNOWN`;
-    anything else is returned stripped."""
+    Italian, Yahoo's names such as ``Consumer Cyclical`` or already
+    canonical); missing values give :data:`UNKNOWN`; anything else is returned
+    stripped."""
     text = _strip_accents(str(value).strip())
     return _SECTOR_ALIASES.get(text.lower(), text if text else UNKNOWN)
 
@@ -255,6 +261,11 @@ _COMPANY_SUFFIXES = frozenset(
     }
 )  # fmt: skip
 
+#: A legal form written with dots at the end of a name ("S.p.A.", "S.A.",
+#: "N.V.", "p.l.c."): its letters are joined ("SPA") so that it drops like the
+#: undotted form. Initials elsewhere ("A.P. Moller", "J.M. Smucker") stay.
+_DOTTED_FORM = re.compile(r"(?<![A-Z0-9])(?:[A-Z]\.\s?){1,3}[A-Z]\.?$")
+
 #: Different companies that would be left with the same name: the legal form stays.
 _DISTINCT = frozenset({"MERCK AND CO"})  # US; not Merck KGaA, Germany
 
@@ -264,11 +275,13 @@ def company_key(name: object) -> str:
     share classes collapses ("ALPHABET INC CLASS A" and "Alphabet Inc. C" →
     ``ALPHABET``). Trailing legal-form/class words are dropped, never the
     first word, and with them the "and" of "& Co". Accents are dropped first,
-    so "Nestlé" and "Nestle" are one company."""
+    so "Nestlé" and "Nestle" are one company, and a dotted legal form is read
+    as the plain one: "Eni S.p.A." is "ENI SPA", ``ENI``."""
     plain = "".join(
         c for c in unicodedata.normalize("NFKD", str(name)) if not unicodedata.combining(c)
-    )
-    text = re.sub(r"[^A-Z0-9 ]", " ", plain.upper().replace("&", " AND "))
+    ).upper()
+    plain = _DOTTED_FORM.sub(lambda m: " " + m.group(0).replace(".", ""), plain)
+    text = re.sub(r"[^A-Z0-9 ]", " ", plain.replace("&", " AND "))
     words = [w for w in text.split() if w]
     while len(words) > 1 and words[-1] in _COMPANY_SUFFIXES:
         if " ".join(words) in _DISTINCT:

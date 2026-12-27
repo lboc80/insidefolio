@@ -37,6 +37,12 @@ mu = clip(0.60 * CAGR + 0.40 * anchor, 1 %, 10 %) * 0.65
 `mu_discount`). The same estimator feeds the mean-variance optimiser and the
 efficient frontier, so their Sharpe ratios can be compared.
 
+**Single stocks** go through the same estimator, with the same anchor as a
+fund: for now a stock uses the same baseline expected return as an ETF. Its
+own history weighs 60 %, so a stock that rose a lot is still expected to earn
+more than one that fell, but nothing in the estimate reflects that one company
+is riskier to forecast than an index of hundreds.
+
 **Money-market funds** are the exception: they are not expected to earn the
 anchor. Their return is the yield measured on the last 91 days of prices,
 compounded over the actual span. A measurement outside -2 % to 15 % is treated
@@ -106,6 +112,24 @@ currency noise to a euro fund.
 The proxy is an assumption: the extended part is what the proxy did, not what
 the fund would have done. Pick a proxy that tracks the same market.
 
+**The common history.** Every position is measured on the same dates, so the
+history starts at the latest first price, after any proxy extension. A stock
+listed three months ago, even at 1 % of the portfolio, leaves three months for
+the covariance, the drawdown and the rolling windows of the whole portfolio.
+No price is invented and no position with a history of its own (at least 30 daily
+prices in euro, proxy included) is left out. Instead the run warns when
+one position, or a few that start within a year of each other, cut the history
+by at least 12 months and to less than two thirds of what it would otherwise
+be. The warning names the position, its weight, its first price, the start of
+the common history (that of the latest position, so not always the same date)
+and the start the history would have without it. When several positions are
+young, each step says which others would have to go too. It appears in the risk section and in the conclusions,
+and the conclusions say on how many months their figures rest. Positions that
+share fewer than 30 days of prices cannot be measured together: the run stops and
+names the two whose dates do not meet, or the one with a gap in its prices. The
+days are counted in the panel the optimisations use: weekdays only, with a last
+price held for at most 5 days.
+
 ## 5. One risk-free rate
 
 `risk_free_rate` (3.5 % by default) is the single risk-free rate of the whole
@@ -121,8 +145,10 @@ choose; there is no live feed.
 The prior is the market-implied return (reverse optimisation with risk
 aversion `delta`, 2.5 by default): either from your current weights
 (`prior: portfolio`) or from a benchmark fund standing in for the market
-(`prior: capm`). Your views, absolute ("fund A returns 8 %") or relative ("A
-beats B by 2 %"), are blended in with a confidence between 0 and 1.
+(`prior: capm`; when that fund is not held the prior starts from the current
+weights, with a warning). Your views, absolute ("fund A returns 8 %") or relative ("A
+beats B by 2 %"), are blended in with a confidence between 0 and 1. A view on a
+fund that is not held is ignored, with a warning.
 
 The uncertainty of each view is the matrix Omega. Two methods are available
 (`omega_method`):
@@ -152,7 +178,11 @@ Mean-variance and Black-Litterman optimise for the maximum Sharpe ratio,
 falling back to minimum volatility when the max-Sharpe solve fails; a
 diagnostic says when that happened. Per-fund bounds come from `bounds_mode`
 (default `fixed`: a band of +/- 5 points, `bounds_delta`, around the current
-weight). The tax-aware variant spreads the capital-gains tax paid on a sale over
+weight). In `fixed` mode the bounds in use (configured and inferred ones, for the
+positions analysed, with the money market held at its weight) must leave room
+for an allocation of 100 %: otherwise the run stops before the optimisers and
+lists them. Loading the file only warns about bounds that could not all be met
+together, as it does not know which positions are held. The tax-aware variant spreads the capital-gains tax paid on a sale over
 `mv_cost_horizon_years` (10) so that a sale has to earn back its cost.
 
 ## 8. Look-through and the overlap rule
@@ -162,11 +192,64 @@ country and sector. A fund whose holdings are missing is **never**
 redistributed over the other funds: it appears as an explicit "data not
 available" row and lowers the coverage figure, which the report states.
 Bond, commodity and other non-equity funds are not looked through at all, so
-"share of the equity" is about equity funds only. The asset class comes from the
-fund facts; for a fund you configure yourself, set `asset_class`.
+"share of the equity" is about equity funds and stocks only. The asset class
+comes from the fund facts; for a fund you configure yourself, set
+`asset_class`.
 
 Two holdings are the same company when they share an ISIN or when their names,
 without legal form, share class and accents, are equal ("Nestlé" and "Nestle").
+A legal form written with dots counts as the same one without them ("Eni
+S.p.A." and "ENI SPA" are Eni), while initials inside a name are kept, so two
+different companies are not merged.
+
+**Single stocks.** A position that OpenFIGI calls a stock (common, preferred,
+ADR, REIT) is not a fund and has no holdings to fetch: it is looked through as
+one row, itself, at 100 % and fully itemised, with its official name, ISIN,
+country and sector. Country and sector come from Yahoo's company profile,
+mapped onto the same country names and GICS sectors as the funds' holdings
+("Consumer Defensive" is Consumer Staples), and kept on disk in
+`holdings/stocks.json` for `lookthrough.cache_days`; a failed request is not
+kept. When Yahoo gives no country, the ISIN's prefix stands in for it and the
+report warns that it is an estimate (an ISIN says where a stock is registered,
+which is usually but not always where the company is); a missing sector stays
+unknown. Either way the stock counts as itemised. Because it shares its ISIN or
+its name with the same company inside the funds, the two are added up: Apple
+held directly and through a world ETF is one company in the tables. Stocks are
+not part of the overlap between funds (no pair, matrix or Venn diagram); the
+report lists instead the companies held both directly and through funds, with
+the two amounts.
+
+A stock's listing is the one on the home exchange of its ISIN (Milan for an
+Italian stock, Madrid for a Spanish one, New York or Nasdaq for a US one), else
+one on a US exchange, else the first in the usual order of exchanges; the US
+composite quote is not used for a foreign stock, as it is an over-the-counter
+line. The other listings of the same ISIN are kept as alternatives, tried in
+turn when the first has no prices. A stock tries only these and those you
+configure. A fund in Milan also tries the same symbol on Xetra, but for a stock
+the same letters on another exchange may be another company.
+
+A fund's daily prices lose any jump beyond a threshold that reverts within five
+days, as that is bad data in a fund. A stock's prices keep theirs, because a
+crash day that rebounds can be real. Only a price quoted a hundred times off
+(pounds for pence) is put back on scale, and only when the rescaled prices join
+the others. "A hundred" is meant within the noise of the series, the same
+threshold used for the funds' jumps:
+
+- the price jumps by a hundred and later jumps back by a hundred: the stretch
+  between is rescaled. When a jump could belong to two stretches the shorter is
+  the error, so a real collapse followed by one wrong day stays a collapse;
+- it jumps up by a hundred once and nothing else is out of place: the earlier
+  prices are rescaled, as no stock gains that much in a day (the unit changed, or
+  a reverse split was not adjusted).
+
+Any other move beyond 33 times in a day is kept as quoted. That includes a fall
+of exactly 99 %, in any currency: a price declared in pence does not prove that
+the fall is an error. The last price is therefore always the quoted one. The
+report warns about every repair and every jump kept, because some cannot be told
+apart: a London stock whose last days came in pounds looks like a collapse until
+the prices go back, and an error that starts or ends on a day of a large real
+move is not repaired. The daily prices decide, and the weekly and monthly ones
+follow them.
 
 **Overlap** between two funds answers "how much of these two is the same
 thing, in euro". For every company held by both, the common part is the
@@ -190,7 +273,8 @@ part of a fund is itemised the figure is a lower bound.
 
 The portfolio-level summary counts a company as multiple when more than one
 fund holds it, and measures the "double" money as what exceeds the largest
-single holding of that company.
+single holding of that company. A stock held directly does not make its
+company multiple; it counts in the equity the stock is measured against.
 
 ## 9. Risk, stress and Monte Carlo
 
@@ -237,17 +321,34 @@ the stress replay, the betas, the Monte Carlo or the mark-to-market see it:
   kept as given, so `GBp` (pence) is not `GBP`;
 - a dollar series is divided by the EUR/USD rate of the same interval (ECB when
   `sources.fx_from_ecb`, else Yahoo `EURUSD=X`);
-- other currencies (CHF, GBP, GBp...) are **not converted**: the series stays in
-  its currency and the currency section of the report names each such ticker;
+- any other currency is divided by Yahoo's `EUR<currency>=X` rate of the same
+  interval (`EURCHF=X`, `EURGBP=X`, `EURJPY=X`...), asked once per currency and
+  interval. Subunits are brought to their currency first: `GBp` and `GBX`
+  (pence) are divided by 100 and then converted as pounds. A day with no rate
+  takes the last earlier one; the days before the first rate Yahoo has are
+  dropped, never filled with a later rate, and the report says from when the
+  series starts. A rate that is zero, negative or not a number, from the ECB
+  or Yahoo, counts as no rate for that day. When too few days are left (fewer
+  than 30, after any proxy extension) the position is left out, with the reason. When the rate is missing altogether, for the dollar as for the
+  others, the series stays in its currency, with a warning;
 - a series whose currency is not known (an exchange not in the table, a London
   listing Yahoo says nothing about) is not converted either, with a warning:
   set its currency in `sources.ticker_currency_overrides`.
 
-The disk cache keeps the currency with each series. A Yahoo entry written by an
-earlier version, whose currency was guessed from the suffix, is fetched again.
+A series left in its currency still gives returns, which only miss the exchange
+rate. Its last price is not an amount in euro, so it never updates the value of
+a position: that stays the one in the file (or the average cost, for a position
+typed without a value), and the report says so. The value itself is kept, not
+the quantity times the file's price, which may be rounded: every section uses
+the same amount.
+
+The disk cache keeps the currency with each series, and a stock's prices as
+served, repaired when they are read. A Yahoo entry written by an earlier version
+is fetched again.
 
 `model.proxies_in_eur: false` turns the whole conversion off: every series is
-then used as quoted, as the legacy script did for the funds' own series.
+then used as quoted, as the legacy script did for the funds' own series. The
+last price that updates the value of a position is converted all the same.
 
 Regressing a euro fund on a dollar market reads the exchange rate as part of
 the fund's return: the euro tends to rise against the dollar when markets do,
@@ -267,7 +368,9 @@ Only price series of assets should be converted: a rate or volatility index
 too. None of the defaults is one.
 
 **Currency exposure.** It is the currency of what a fund holds, not the one it
-is quoted in. For each fund, in this order:
+is quoted in. A single stock counts in the currency of its company's country
+(Nestlé is francs, Apple dollars, also when bought in Milan), unless you
+configure `currency_exposure`. For each fund, in this order:
 
 1. the `currency_exposure` you configure, always;
 2. a currency hedge in its name, for any fund, equity included: "EUR Hedged",
