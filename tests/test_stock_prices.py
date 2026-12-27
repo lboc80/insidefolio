@@ -46,6 +46,21 @@ def test_days_before_the_first_rate_are_dropped_not_guessed() -> None:
     assert note.context["start"] == "2024-01-03" and note.severity == "info"
 
 
+def test_a_euro_series_needs_no_rate() -> None:
+    assert cross_to_eur(PRICES, "ENI.MI", "EUR", None) is PRICES
+
+
+def test_adding_the_shares_twice_keeps_the_first_series() -> None:
+    from portfolio_xray.testing.scenario import reference_scenario
+    from portfolio_xray.testing.stocks import add_stocks
+
+    yahoo = reference_scenario().yahoo
+    add_stocks(yahoo, ["eni"])
+    first = yahoo.daily("ENI.MI")
+    add_stocks(yahoo, ["eni"])
+    pd.testing.assert_series_equal(yahoo.daily("ENI.MI"), first)
+
+
 def test_a_missing_rate_leaves_the_series_with_a_warning() -> None:
     d = Diagnostics()
     seen: set[str] = set()

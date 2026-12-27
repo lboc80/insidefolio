@@ -326,3 +326,16 @@ def test_a_configured_type_wins_over_openfigi(monkeypatch: pytest.MonkeyPatch) -
     apple = config.instruments[APPLE]
     assert apple.ticker == "AAPL" and apple.security_type == "fund"
     assert classify(portfolio, config).positions[0].instrument_type is InstrumentType.FUND
+
+
+def test_a_configured_instrument_without_ticker_or_type_gets_both(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    portfolio = _portfolio((APPLE, "APPLE INC", 1000.0))
+    configured = AppConfig(instruments={APPLE: InstrumentConfig(label="Apple")})
+    config = complete_config(
+        configured, portfolio, _resolver(stock_listings(["apple"]), monkeypatch), Diagnostics()
+    )
+    apple = config.instruments[APPLE]
+    assert (apple.ticker, apple.security_type, apple.label) == ("AAPL", "common_stock", "Apple")
+    assert apple.ticker_alternatives  # the other listings, for when AAPL has no prices

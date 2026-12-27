@@ -182,7 +182,7 @@ class FakeYahoo:
 class _FakeTicker:
     symbol: str
     currency: str | None
-    owner: FakeYahoo | None = None
+    owner: FakeYahoo
 
     def get_history_metadata(self) -> dict[str, Any]:
         return {} if self.currency is None else {"currency": self.currency}
@@ -190,8 +190,6 @@ class _FakeTicker:
     @property
     def info(self) -> dict[str, Any]:
         owner = self.owner
-        if owner is None:
-            return {}
         owner.info_calls.append(self.symbol)
         if self.symbol in owner.info_errors:
             raise ConnectionError(f"{self.symbol}: connection reset")

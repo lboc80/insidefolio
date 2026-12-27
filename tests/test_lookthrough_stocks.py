@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.lookthrough.aggregate import (
@@ -20,6 +21,7 @@ from portfolio_xray.lookthrough.stocks import (
     StockProfile,
     country_of_isin,
     stock_holdings,
+    yahoo_profile,
 )
 
 
@@ -95,6 +97,24 @@ def test_the_other_listings_are_asked_until_one_has_country_and_sector(tmp_path:
     assert profiles("US0378331005", ["1AAPL.MI", "AAPL"]) == answers["AAPL"]
 
 
+def test_a_broken_cache_entry_is_asked_again(tmp_path: Path) -> None:
+    path = tmp_path / "stocks.json"
+    path.write_text('{"US0378331005": {"stored_at": "yesterday", "profile": {}}}', encoding="utf-8")
+    answer = StockProfile("Apple Inc.", "United States", "Technology")
+    assert CachedProfiles(path, 7, lambda ticker: answer)("US0378331005", ["AAPL"]) == answer
+
+
+def test_a_yahoo_profile_that_is_not_a_mapping_is_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    import yfinance as yf
+
+    class Odd:
+        def __init__(self, ticker: str) -> None:
+            self.info = None
+
+    monkeypatch.setattr(yf, "Ticker", Odd)
+    assert yahoo_profile("AAPL") is None
+
+
 def _fund(ticker: str, value: float, rows: list[tuple[str, str, float]]) -> FundInput:
     frame = pd.DataFrame(
         [
@@ -123,6 +143,8 @@ def test_companies_held_directly_and_in_funds() -> None:
     assert list(out["funds"]) == ["CSPX, SWDA"]
     assert list(out["company"]) == ["Apple Inc."]  # the share's own name
     assert held_directly_and_in_funds(rows, set()).empty
+    # Eni alone, in no fund: nothing held both ways
+    assert held_directly_and_in_funds(rows[rows["fund"] != "AAPL"], {"ENI.MI"}).empty
     companies = by_company(rows, {"AAPL", "ENI.MI"}).set_index("company")
     assert companies.loc["Apple Inc.", "value"] == 1200.0
     # without the shares the funds' more frequent spelling wins
