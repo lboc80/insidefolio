@@ -284,6 +284,13 @@ class PortfolioAnalysis:
     left_out_value: float = 0.0
     """Value of the positions that could not be analysed; ``total_value`` and
     every figure are about the rest."""
+    stocks: frozenset[str] = frozenset()
+    """The tickers among ``tickers`` that are single shares, not funds."""
+
+    @property
+    def funds(self) -> list[str]:
+        """The tickers that are funds, CSV order."""
+        return [t for t in self.tickers if t not in self.stocks]
 
 
 MIN_PRICES = 30
@@ -306,7 +313,7 @@ STAGES: tuple[str, ...] = (
     "Running the stress test",
     "Running Monte Carlo simulations",
     "Computing the efficient frontier",
-    "Looking through the funds",
+    "Looking through the holdings",
     "Done",
 )
 """The labels ``run_analysis`` passes to ``progress``, in order."""
@@ -557,7 +564,7 @@ def run_analysis(
         diagnostics,
     )
 
-    stage("Looking through the funds")
+    stage("Looking through the holdings")
     lookthrough = run_lookthrough(
         config,
         values,
@@ -600,6 +607,7 @@ def run_analysis(
         lookthrough=lookthrough,
         diagnostics=diagnostics,
         left_out_value=left_out_value,
+        stocks=frozenset(t for t in tickers if _is_stock(config, isin_by_ticker, t)),
     )
 
 
@@ -732,7 +740,9 @@ def run_lookthrough(
         )
         return None
 
-    companies = by_company(rows)
+    # a share is not a fund: it has no overlap with the funds, only companies in common
+    stocks = {t for t in values if _is_stock(config, isin_by_ticker, t)}
+    companies = by_company(rows, stocks)
     concentration = concentration_metrics(
         values,
         rows,
@@ -741,8 +751,6 @@ def run_lookthrough(
         highlight_patterns=cfg.highlight_group.patterns,
         benchmark=benchmark,
     )
-    # a share is not a fund: it has no overlap with the funds, only companies in common
-    stocks = {t for t in values if _is_stock(config, isin_by_ticker, t)}
     pairs, _ = pairwise_overlap(rows[~rows["fund"].isin(stocks)])
     return LookthroughSection(
         rows=rows,
@@ -752,7 +760,7 @@ def run_lookthrough(
         concentration=concentration,
         pairs=pairs,
         venn=venn_geometry(pairs),
-        overlap=overlap_summary(rows),
+        overlap=overlap_summary(rows, stocks),
         direct=held_directly_and_in_funds(rows, stocks),
     )
 

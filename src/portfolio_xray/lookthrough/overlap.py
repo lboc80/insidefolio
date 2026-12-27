@@ -13,6 +13,7 @@ of the two *weights inside the funds* (1 = the same fund, 0 = nothing in common)
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 
 import numpy as np
@@ -108,20 +109,27 @@ class OverlapSummary:
     base: float
 
 
-def overlap_summary(rows: pd.DataFrame) -> OverlapSummary | None:
+def overlap_summary(rows: pd.DataFrame, stocks: Collection[str] = ()) -> OverlapSummary | None:
     """How much of the equity comes from more than one fund (``None`` when
-    there is nothing itemised)."""
+    there is nothing itemised).
+
+    The positions in ``stocks`` are single shares, not funds: they count in the
+    equity and in the companies, but a company is "in more than one fund" only
+    through the funds.
+    """
     detail = rows[~rows["residual"]]
     if detail.empty:
         return None
-    per = detail.groupby(["key", "fund"])["value_eur"].sum()
-    g = per.groupby("key").agg(val="sum", n="size", mx="max")
-    base = float(g["val"].sum())
+    base = float(detail["value_eur"].sum())
     if base <= 0:
         return None
+    n_companies = int(detail["key"].nunique())
+    in_funds = detail[~detail["fund"].isin(stocks)]
+    per = in_funds.groupby(["key", "fund"])["value_eur"].sum()
+    g = per.groupby("key").agg(val="sum", n="size", mx="max")
     multi = g[g["n"] > 1]
     return OverlapSummary(
-        n_companies=len(g),
+        n_companies=n_companies,
         n_multi=len(multi),
         multi_share=float(multi["val"].sum()) / base,
         multi_eur=float(multi["val"].sum()),

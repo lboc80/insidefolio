@@ -11,6 +11,7 @@ from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.lookthrough.aggregate import (
     FundInput,
     build_lookthrough,
+    by_company,
     held_directly_and_in_funds,
 )
 from portfolio_xray.lookthrough.fetch import FundHoldings
@@ -120,4 +121,9 @@ def test_companies_held_directly_and_in_funds() -> None:
     assert list(out["direct"]) == [300.0]
     assert list(out["in_funds"]) == [900.0]
     assert list(out["funds"]) == ["CSPX, SWDA"]
+    assert list(out["company"]) == ["Apple Inc."]  # the share's own name
     assert held_directly_and_in_funds(rows, set()).empty
+    companies = by_company(rows, {"AAPL", "ENI.MI"}).set_index("company")
+    assert companies.loc["Apple Inc.", "value"] == 1200.0
+    # without the shares the funds' more frequent spelling wins
+    assert "Apple Inc" in set(by_company(rows)["company"])

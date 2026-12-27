@@ -731,7 +731,7 @@ def _lookthrough_blocks(
     blocks.append(
         table(
             [
-                t("common.fund"),
+                t("common.position"),
                 _right(t("common.value_eur")),
                 t(p + "source"),
                 _right(t(p + "covered")),
@@ -832,6 +832,29 @@ def _lookthrough_blocks(
         )
         blocks.append(
             charts.breakdown_bars(shares, 15, t(p + title), t(p + axis), t, key=f"breakdown-{key}")
+        )
+
+    if len(lt.direct):
+        blocks.append(
+            table(
+                [
+                    t(p + "company"),
+                    _right(t(p + "direct_eur")),
+                    _right(t(p + "in_funds_eur")),
+                    t(p + "through"),
+                ],
+                [
+                    [
+                        r["company"],
+                        _num(float(r["direct"]), 0),
+                        _num(float(r["in_funds"]), 0),
+                        r["funds"],
+                    ]
+                    for r in lt.direct.to_dict("records")
+                ],
+                title=t(p + "direct_title"),
+                note=t(p + "direct_note"),
+            )
         )
 
     if len(lt.pairs):

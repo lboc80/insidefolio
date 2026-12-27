@@ -96,7 +96,7 @@ pdf:
 
 charts:
   fund_pie:
-    title: Ripartizione del capitale per fondo
+    title: Ripartizione del capitale per posizione
   montecarlo:
     title: Monte Carlo {years} anni — {method}
     years: Anni
@@ -152,8 +152,8 @@ rules:
     nominale che reale.
   enb_ok: "Effective Number of Bets {enb}/{n}: diversificazione del rischio ragionevolmente reale."
   bonds_contain_vol: >-
-    Il reddito fisso contiene la volatilità totale a {total} (la quota ETF da
-    sola {sleeve}): effetto diversificante concreto.
+    Il reddito fisso contiene la volatilità totale a {total} (fondi e azioni da
+    soli {sleeve}): effetto diversificante concreto.
   risk_amplifiers: >-
     Posizioni che amplificano il rischio (contributo/peso >= {ratio}):
     {tickers}. Pesano in rischio più di quanto pesino in capitale.
@@ -181,10 +181,10 @@ rules:
   us_holdings_high: "Concentrazione geografica USA sui titoli: {us} del look-through azionario."
   usd_contained: "Esposizione USD contenuta ({usd}): i satellite non-USD bilanciano il core globale."
   drawdown_severe: >-
-    Max drawdown storico severo della quota ETF (monetario incluso): {dd} (dal
+    Max drawdown storico severo di fondi e azioni (monetario incluso): {dd} (dal
     {start} al {end}). {window} Tollerabilità alle perdite da verificare.
   drawdown_note: >-
-    Max drawdown storico della quota ETF dal {start} al {end}: {dd}. {window}
+    Max drawdown storico di fondi e azioni dal {start} al {end}: {dd}. {window}
     Lo scenario peggiore è separato: {worst}.
   window_covers_2008: La finestra comprende la crisi del 2008.
   window_misses_2008: La finestra non comprende la crisi del 2008, quindi un calo più profondo è possibile.
@@ -194,7 +194,7 @@ rules:
     parametric: ipotetico
   mean_historical: "Perdita media sugli scenari storici reali: {pct}."
   stress_incomplete: "Stress test incompleto: {items}. Se i dati mancanti sono troppi la perdita è n.d., altrimenti è sottostimata."
-  stress_missing: "{name} senza dati per {share} dei fondi"
+  stress_missing: "{name} senza dati per {share} di fondi e azioni"
   mc_projection: >-
     Proiezione a {years} anni (Monte Carlo multivariato): CAGR mediano {cagr};
     fascia P5-P95 EUR {p5} -> EUR {p95}.
@@ -224,6 +224,7 @@ document:
   as_of: "Generato il {date}"
   value: "Portafoglio: EUR {value}"
   positions: "{funds} fondi, {bonds} obbligazioni singole"
+  positions_with_stocks: "{funds} fondi, {stocks} azioni singole, {bonds} obbligazioni singole"
   left_out: "Non analizzati: EUR {value} ({share} del portafoglio). Il valore qui sopra e tutti i numeri del report riguardano il resto."
 
 common:
@@ -238,6 +239,7 @@ common:
   name: Nome
   na: n.d.
   fund: Fondo
+  position: Posizione
   value: Valore
   value_eur: Valore (EUR)
 
@@ -271,12 +273,12 @@ diagnostics:
   frontier_max_sharpe_failed: "Max Sharpe non riuscito: {exception}"
   proxy_by_index: "{name} ({isin}) è stato lanciato {months} mesi fa: prima del suo primo prezzo il suo storico è quello di {proxy}, un fondo sullo stesso indice o su uno molto vicino ({matched})."
   proxy_by_focus: "{name} ({isin}) è stato lanciato {months} mesi fa: prima del suo primo prezzo il suo storico è quello di {proxy}, un fondo ampio dello stesso mercato ({matched}), non del suo indice. È un'approssimazione."
-  mc_short_history_estimated: "{ticker}: solo {months} mesi di storico; nelle simulazioni la sua volatilità è {sigma:.1%} e la correlazione con gli altri fondi {rho:.2f}, stimate dai fondi con uno storico più lungo."
+  mc_short_history_estimated: "{ticker}: solo {months} mesi di storico; nelle simulazioni la sua volatilità è {sigma:.1%} e la correlazione con le altre posizioni {rho:.2f}, stimate dalle posizioni con uno storico più lungo."
   mc_young_listing_default: "{ticker}: solo {months} mesi di storico (< {min_months}); si usa il rendimento annuo di default {default_return:.1%}."
   holdings_unavailable: "{ticker}: N/D: serve il file esatto dell'emittente in holdings/"
   holdings_source_failed: "{ticker}: {reason}"
   holdings_file_unreadable: "{ticker}: file manuale {file} non utilizzabile ({error})"
-  lookthrough_not_equity: "{tickers}: non sono fondi azionari, quindi restano fuori dal look-through; le percentuali della parte azionaria riguardano gli altri fondi."
+  lookthrough_not_equity: "{tickers}: non sono fondi azionari, quindi restano fuori dal look-through; le percentuali della parte azionaria riguardano le altre posizioni."
   lookthrough_no_equity: "Nessun fondo azionario da analizzare in trasparenza."
   lookthrough_low_coverage: "Le partecipazioni coprono solo il {coverage:.0%} dell'azionario (minimo {minimum:.0%}): società, paesi e settori non sarebbero rappresentativi, quindi vengono saltati."
 
@@ -292,7 +294,7 @@ web:
   config_hint: "Senza, ticker, limiti e valute vengono dedotti dal portafoglio."
   upload_title: "Carica un file"
   manual_title: "Oppure inserisci le posizioni a mano"
-  manual_intro: "Una riga per ogni fondo o obbligazione. Il valore si ricava dai prezzi di mercato. Il PMC è il prezzo medio di carico. Per un'obbligazione la quantità è il valore nominale e il PMC è un prezzo ogni 100."
+  manual_intro: "Una riga per ogni fondo, azione o obbligazione. Il valore si ricava dai prezzi di mercato. Il PMC è il prezzo medio di carico. Per un'obbligazione la quantità è il valore nominale e il PMC è un prezzo ogni 100."
   isin: "ISIN"
   name: "Nome (facoltativo)"
   quantity: "Quantità"
@@ -334,22 +336,22 @@ web:
     running_the_stress_test: "Stress test"
     running_monte_carlo_simulations: "Simulazioni Monte Carlo"
     computing_the_efficient_frontier: "Frontiera efficiente"
-    looking_through_the_funds: "Analisi in trasparenza dei fondi"
+    looking_through_the_holdings: "Analisi in trasparenza delle posizioni"
     done: "Fine"
 
 sections:
   black_litterman:
     title: Black-Litterman
     split: >-
-      Tra fondi e obbligazioni ci sono EUR {total}: i fondi sono EUR {funds} ({funds_share}) e le
-      obbligazioni EUR {bonds} ({bonds_share}). I pesi qui sotto riguardano solo
-      i fondi; le obbligazioni sono in «Reddito fisso».
+      Tra fondi, azioni e obbligazioni ci sono EUR {total}: fondi e azioni sono EUR {funds}
+      ({funds_share}) e le obbligazioni EUR {bonds} ({bonds_share}). I pesi qui sotto
+      riguardano solo fondi e azioni; le obbligazioni sono in «Reddito fisso».
     summary: pesi ottimi (MV vs BL) e reddito fisso
     allocation_title: "Allocazione: attuale e ottimizzata"
     mean_variance: Mean-Variance
     black_litterman: Black-Litterman
     net_of_tax: Mean-Variance al netto delle imposte
-    performance_title: Performance attesa (quota fondi unita al reddito fisso)
+    performance_title: Performance attesa (fondi e azioni uniti al reddito fisso)
     tax_note: >-
       Imposte dovute sulle vendite implicite: EUR {tax}; si sposta il
       {turnover} della quota. Rendimento e Sharpe sono lordi, il costo è
@@ -394,15 +396,15 @@ sections:
     risk: "% rischio"
     ratio: Rischio / capitale
     totals: >-
-      Volatilità della quota ETF {vol}; effective number of bets {enb}/{n};
+      Volatilità di fondi e azioni {vol}; effective number of bets {enb}/{n};
       diversification ratio {ratio}; con il reddito fisso {total}.
     drawdown_title: Drawdown (buy and hold)
     max_dd: Max drawdown
     current_dd: Drawdown attuale
     total_return: Rendimento totale
     recovery: Recovery factor
-    portfolio: Quota ETF
-    rolling_title: Finestre mobili della quota ETF
+    portfolio: Fondi e azioni
+    rolling_title: Finestre mobili di fondi e azioni
     window: Finestra
     months: "{m} mesi"
     return_last: Rend. (ultimo)
@@ -419,10 +421,10 @@ sections:
     loss_pct: Perdita
     loss_eur: Perdita (EUR)
     after: Valore dopo (EUR)
-    replay_title: Rendimenti dei fondi negli scenari storici
-    replay_note: n.d. = il fondo non ha dati in quella finestra.
-    uncovered: "{name}: nessun dato per il {share} dei fondi ({tickers}): perdite sottostimate."
-    uncovered_unknown: "{name}: nessun dato per il {share} dei fondi ({tickers}): troppo pochi dati per stimare la perdita, che resta n.d."
+    replay_title: Rendimenti delle posizioni negli scenari storici
+    replay_note: n.d. = la posizione non ha dati in quella finestra.
+    uncovered: "{name}: nessun dato per il {share} di fondi e azioni ({tickers}): perdite sottostimate."
+    uncovered_unknown: "{name}: nessun dato per il {share} di fondi e azioni ({tickers}): troppo pochi dati per stimare la perdita, che resta n.d."
     betas_title: Beta di mercato usati dagli scenari ipotetici
     beta: Beta
   monte_carlo:
@@ -471,14 +473,14 @@ sections:
     title: Concentrazione e look-through
     summary: titoli per azienda, paese, settore; sovrapposizioni
     indicator: Indicatore
-    funds_title: Concentrazione tra fondi
-    hhi_funds: HHI (fondi)
-    enb_funds: Numero effettivo (fondi)
-    enb_of: "{enb} su {n} fondi"
+    funds_title: Concentrazione tra posizioni
+    hhi_funds: HHI (posizioni)
+    enb_funds: Numero effettivo (posizioni)
+    enb_of: "{enb} su {n} posizioni"
     unavailable: >-
       Il look-through non è disponibile (disattivato, nessun fondo azionario,
       o le partecipazioni dettagliate coprono troppo poco della parte azionaria).
-    coverage_title: Dati sulle partecipazioni per fondo
+    coverage_title: Dati sulle partecipazioni per posizione
     source: Fonte
     covered: Dettagliato
     holdings: Titoli
@@ -504,6 +506,13 @@ sections:
     countries_axis: "% della parte azionaria"
     sectors_title: Azioni per settore
     sectors_axis: "% della parte azionaria"
+    direct_title: Aziende detenute sia direttamente sia tramite fondi
+    direct_eur: Diretta (EUR)
+    in_funds_eur: Nei fondi (EUR)
+    through: Tramite
+    direct_note: >-
+      Le azioni singole si sommano alla stessa azienda dentro i fondi: le
+      tabelle per azienda qui sopra contano già entrambe.
     overlap_heading: Sovrapposizioni tra fondi
     overlap_summary: >-
       {n_multi} aziende su {n} sono detenute tramite più di un fondo ({share}
@@ -535,7 +544,7 @@ sections:
     group_current: "— Sleeve attuale (Sharpe: mu/cov di MV; vol: storia piena comune) —"
     current_sharpe: Sharpe sleeve attuale
     total_vol: Vol. portafoglio totale
-    sleeve_vol: Vol. quota ETF
+    sleeve_vol: Vol. fondi e azioni
     group_projection: "— Proiezione / rischio di coda —"
     mc_cagr: CAGR mediano (MC {years}a)
     mc_cvar5: CVaR 5% (MC, valore)

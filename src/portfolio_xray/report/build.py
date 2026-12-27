@@ -62,6 +62,16 @@ def select_sections(requested: Sequence[str] | None) -> list[str]:
     return [k for k in keys if k in chosen]
 
 
+def _positions(analysis: PortfolioAnalysis, t: Translator) -> str:
+    """How many funds, single shares and bonds the analysis holds."""
+    funds, bonds = len(analysis.funds), len(analysis.bond_values)
+    if not analysis.stocks:
+        return t("document.positions", funds=funds, bonds=bonds)
+    return t(
+        "document.positions_with_stocks", funds=funds, stocks=len(analysis.stocks), bonds=bonds
+    )
+
+
 def build_document(
     analysis: PortfolioAnalysis,
     config: AppConfig,
@@ -75,7 +85,7 @@ def build_document(
     facts: tuple[str, ...] = (
         t("document.as_of", date=analysis.as_of.strftime("%d/%m/%Y")),
         t("document.value", value=f"{analysis.total_value:,.2f}"),
-        t("document.positions", funds=len(analysis.tickers), bonds=len(analysis.bond_values)),
+        _positions(analysis, t),
     )
     value = analysis.left_out_value
     if value:

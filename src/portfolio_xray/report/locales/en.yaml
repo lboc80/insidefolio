@@ -27,7 +27,7 @@ pdf:
 
 charts:
   fund_pie:
-    title: Capital by fund
+    title: Capital by position
   montecarlo:
     title: Monte Carlo {years} years — {method}
     years: Years
@@ -83,7 +83,7 @@ rules:
     real.
   enb_ok: "Effective number of bets {enb}/{n}: risk diversification is reasonably real."
   bonds_contain_vol: >-
-    Fixed income holds total volatility down to {total} (the fund sleeve alone:
+    Fixed income holds total volatility down to {total} (funds and shares alone:
     {sleeve}): a concrete diversifying effect.
   risk_amplifiers: >-
     Positions that amplify risk (risk share / capital share >= {ratio}):
@@ -112,11 +112,11 @@ rules:
   us_holdings_high: "US geographic concentration in the holdings: {us} of the equity look-through."
   usd_contained: "USD exposure is contained ({usd}): the non-USD satellites balance the global core."
   drawdown_severe: >-
-    Severe historical max drawdown of the ETF sleeve (money market included):
+    Severe historical max drawdown of the funds and shares (money market included):
     {dd} (from {start} to {end}). {window} Tolerance to losses is to be
     checked.
   drawdown_note: >-
-    Historical max drawdown of the ETF sleeve from {start} to {end}: {dd}.
+    Historical max drawdown of the funds and shares from {start} to {end}: {dd}.
     {window} The worst scenario is shown separately: {worst}.
   window_covers_2008: The window includes the 2008 crisis.
   window_misses_2008: The window does not include the 2008 crisis, so a deeper fall is possible.
@@ -126,7 +126,7 @@ rules:
     parametric: hypothetical
   mean_historical: "Average loss across the real historical scenarios: {pct}."
   stress_incomplete: "Incomplete stress test: {items}. When too much data is missing the loss is n/a, otherwise it is underestimated."
-  stress_missing: "{name} has no data for {share} of the funds"
+  stress_missing: "{name} has no data for {share} of the funds and shares"
   mc_projection: >-
     {years}-year projection (multivariate Monte Carlo): median CAGR {cagr};
     P5-P95 band EUR {p5} -> EUR {p95}.
@@ -156,6 +156,7 @@ document:
   as_of: "Generated on {date}"
   value: "Portfolio: EUR {value}"
   positions: "{funds} funds, {bonds} individual bonds"
+  positions_with_stocks: "{funds} funds, {stocks} single shares, {bonds} individual bonds"
   left_out: "Not analysed: EUR {value} ({share} of the portfolio). The value above and every figure here are about the rest."
 
 common:
@@ -170,6 +171,7 @@ common:
   name: Name
   na: n/a
   fund: Fund
+  position: Position
   value: Value
   value_eur: Value (EUR)
 
@@ -203,12 +205,12 @@ diagnostics:
   frontier_max_sharpe_failed: "MaxSharpe failed: {exception}"
   proxy_by_index: "{name} ({isin}) was launched {months} months ago: before its first price its history is that of {proxy}, a fund on the same index or a very close one ({matched})."
   proxy_by_focus: "{name} ({isin}) was launched {months} months ago: before its first price its history is that of {proxy}, a broad fund of the same market ({matched}), not of its own index. An approximation."
-  mc_short_history_estimated: "{ticker}: only {months} months of history; in the simulations its volatility is {sigma:.1%} and its correlation with the other funds {rho:.2f}, estimated from the funds with a longer history."
+  mc_short_history_estimated: "{ticker}: only {months} months of history; in the simulations its volatility is {sigma:.1%} and its correlation with the other positions {rho:.2f}, estimated from the positions with a longer history."
   mc_young_listing_default: "{ticker}: only {months} months of history (< {min_months}); using the default annual return {default_return:.1%}."
   holdings_unavailable: "{ticker}: N/D: exact issuer file required in holdings/"
   holdings_source_failed: "{ticker}: {reason}"
   holdings_file_unreadable: "{ticker}: manual file {file} unusable ({error})"
-  lookthrough_not_equity: "{tickers}: not equity funds, so they are outside the look-through; the percentages of the equity are about the other funds."
+  lookthrough_not_equity: "{tickers}: not equity funds, so they are outside the look-through; the percentages of the equity are about the other positions."
   lookthrough_no_equity: "No equity fund to look through."
   lookthrough_low_coverage: "Holdings cover only {coverage:.0%} of the equity (minimum {minimum:.0%}): companies, countries and sectors would not be representative, so they are skipped."
 
@@ -224,7 +226,7 @@ web:
   config_hint: "Without it, tickers, limits and currencies are inferred from the portfolio."
   upload_title: "Upload a file"
   manual_title: "Or enter the positions by hand"
-  manual_intro: "One row per fund or bond. The value is worked out from market prices. For a bond, the quantity is the nominal amount and the average cost is a price per 100."
+  manual_intro: "One row per fund, share or bond. The value is worked out from market prices. For a bond, the quantity is the nominal amount and the average cost is a price per 100."
   isin: "ISIN"
   name: "Name (optional)"
   quantity: "Quantity"
@@ -266,22 +268,22 @@ web:
     running_the_stress_test: "Running the stress test"
     running_monte_carlo_simulations: "Running Monte Carlo simulations"
     computing_the_efficient_frontier: "Computing the efficient frontier"
-    looking_through_the_funds: "Looking through the funds"
+    looking_through_the_holdings: "Looking through the holdings"
     done: "Done"
 
 sections:
   black_litterman:
     title: Black-Litterman
     split: >-
-      Funds and bonds come to EUR {total}: funds are EUR {funds} ({funds_share}) and bonds
-      EUR {bonds} ({bonds_share}). The weights below cover the funds only; the
+      Funds, shares and bonds come to EUR {total}: funds and shares are EUR {funds} ({funds_share})
+      and bonds EUR {bonds} ({bonds_share}). The weights below cover the funds and shares only; the
       bonds are listed under Fixed income.
     summary: optimal weights (MV vs BL) and fixed income
     allocation_title: "Allocation: current vs optimised"
     mean_variance: Mean-Variance
     black_litterman: Black-Litterman
     net_of_tax: Mean-Variance net of tax
-    performance_title: Expected performance (fund sleeve blended with fixed income)
+    performance_title: Expected performance (funds and shares blended with fixed income)
     tax_note: >-
       Tax due on the implied sales: EUR {tax}; {turnover} of the sleeve moves.
       Return and Sharpe are gross, the cost is in the objective.
@@ -325,15 +327,15 @@ sections:
     risk: "% risk"
     ratio: Risk / capital
     totals: >-
-      ETF-sleeve volatility {vol}; effective number of bets {enb}/{n};
+      Volatility of the funds and shares {vol}; effective number of bets {enb}/{n};
       diversification ratio {ratio}; with fixed income {total}.
     drawdown_title: Drawdown (buy and hold)
     max_dd: Max drawdown
     current_dd: Current drawdown
     total_return: Total return
     recovery: Recovery factor
-    portfolio: ETF sleeve
-    rolling_title: Rolling windows of the ETF sleeve
+    portfolio: Funds and shares
+    rolling_title: Rolling windows of the funds and shares
     window: Window
     months: "{m} months"
     return_last: Return (last)
@@ -350,10 +352,10 @@ sections:
     loss_pct: Loss
     loss_eur: Loss (EUR)
     after: Value after (EUR)
-    replay_title: Fund returns in the historical scenarios
-    replay_note: n/a = the fund has no data in that window.
-    uncovered: "{name}: no data for {share} of the funds ({tickers}): losses are underestimated."
-    uncovered_unknown: "{name}: no data for {share} of the funds ({tickers}): too little data to estimate the loss, which stays n/a."
+    replay_title: Returns of the positions in the historical scenarios
+    replay_note: n/a = the position has no data in that window.
+    uncovered: "{name}: no data for {share} of the funds and shares ({tickers}): losses are underestimated."
+    uncovered_unknown: "{name}: no data for {share} of the funds and shares ({tickers}): too little data to estimate the loss, which stays n/a."
     betas_title: Market betas used by the hypothetical scenarios
     beta: Beta
   monte_carlo:
@@ -402,14 +404,14 @@ sections:
     title: Concentration and look-through
     summary: holdings by company, country, sector; overlaps
     indicator: Indicator
-    funds_title: Concentration between funds
-    hhi_funds: HHI (funds)
-    enb_funds: Effective number (funds)
-    enb_of: "{enb} out of {n} funds"
+    funds_title: Concentration between positions
+    hhi_funds: HHI (positions)
+    enb_funds: Effective number (positions)
+    enb_of: "{enb} out of {n} positions"
     unavailable: >-
       The look-through is not available (disabled, no equity fund, or the
       itemised holdings cover too little of the equity).
-    coverage_title: Holdings data per fund
+    coverage_title: Holdings data per position
     source: Source
     covered: Itemised
     holdings: Holdings
@@ -435,6 +437,13 @@ sections:
     countries_axis: "% of the equity part"
     sectors_title: Equity by sector
     sectors_axis: "% of the equity part"
+    direct_title: Companies held directly and through funds
+    direct_eur: Direct (EUR)
+    in_funds_eur: In funds (EUR)
+    through: Through
+    direct_note: >-
+      The single shares add up with the same company inside the funds: the
+      company tables above already count both.
     overlap_heading: Overlaps between funds
     overlap_summary: >-
       {n_multi} of {n} companies are held through more than one fund
@@ -466,7 +475,7 @@ sections:
     group_current: "— Current sleeve (Sharpe: MV mu/cov; vol: full common history) —"
     current_sharpe: Sharpe, current sleeve
     total_vol: Total portfolio vol.
-    sleeve_vol: ETF sleeve vol.
+    sleeve_vol: Funds and shares vol.
     group_projection: "— Projection / tail risk —"
     mc_cagr: Median CAGR (MC {years}y)
     mc_cvar5: CVaR 5% (MC, value)

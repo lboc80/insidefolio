@@ -203,19 +203,27 @@ def coverage_summary(coverage: pd.DataFrame) -> CoverageSummary:
 
 
 # ----------------------------------------------------------------- aggregates
-def _company_names(keys: pd.Series, names: pd.Series) -> pd.Series:
+def _company_names(
+    keys: pd.Series, names: pd.Series, official: pd.Series | None = None
+) -> pd.Series:
     """Per key, the most frequent spelling without share class; on a tie the
-    shortest, then the one met first. An all-capitals name is title-cased."""
+    shortest, then the one met first. An all-capitals name is title-cased.
+
+    ``official`` marks the rows whose name is the company's own (a single
+    share's): their spelling wins over the funds' ones.
+    """
     cleaned = names.astype(str).str.replace(_CLASS_SUFFIX, "", regex=True).str.strip()
     pairs = pd.DataFrame({"key": keys.to_numpy(), "name": cleaned.to_numpy()})
     pairs["order"] = range(len(pairs))
+    pairs["official"] = False if official is None else official.to_numpy()
     spellings = pairs.groupby(["key", "name"], sort=False).agg(
-        count=("order", "size"), first=("order", "min")
+        official=("official", "any"), count=("order", "size"), first=("order", "min")
     )
     spellings = spellings.reset_index()
     spellings["length"] = spellings["name"].str.len()
     best = spellings.sort_values(
-        ["key", "count", "length", "first"], ascending=[True, False, True, True]
+        ["key", "official", "count", "length", "first"],
+        ascending=[True, False, False, True, True],
     ).drop_duplicates("key")
     chosen = best.set_index("key")["name"]
     return chosen.where(~chosen.str.isupper(), chosen.str.title())
@@ -233,12 +241,13 @@ def _modes(keys: pd.Series, values: pd.Series) -> pd.Series:
     return best.set_index("key")["value"]
 
 
-def by_company(rows: pd.DataFrame) -> pd.DataFrame:
+def by_company(rows: pd.DataFrame, stocks: Collection[str] = ()) -> pd.DataFrame:
     """Itemised holdings grouped by company key, largest first.
 
-    Columns :data:`COMPANY_COLUMNS`: display name, most frequent country and
-    sector, total value (EUR) and the funds that hold it (bare tickers,
-    sorted, comma-separated).
+    Columns :data:`COMPANY_COLUMNS`: display name (a single share's official
+    one when ``stocks`` holds it), most frequent country and sector, total
+    value (EUR) and the positions that hold it (bare tickers, sorted,
+    comma-separated).
 
     Every column is computed over the whole frame at once: a per-company
     Python function would be called thousands of times.
@@ -254,7 +263,7 @@ def by_company(rows: pd.DataFrame) -> pd.DataFrame:
     funds = held.sort_values(["key", "fund"]).groupby("key")["fund"].agg(", ".join)
     grouped = pd.DataFrame(
         {
-            "company": _company_names(keys, detail["name"]),
+            "company": _company_names(keys, detail["name"], detail["fund"].isin(stocks)),
             "country": _modes(keys, detail["country"]),
             "sector": _modes(keys, detail["sector"]),
             "value": value,
@@ -292,7 +301,7 @@ def held_directly_and_in_funds(rows: pd.DataFrame, stocks: Collection[str]) -> p
         .groupby("key")["fund"]
         .agg(", ".join)
     )
-    names = _company_names(keys, detail["name"])
+    names = _company_names(keys, detail["name"], direct)
     out = pd.DataFrame(
         {
             "company": names.reindex(both).to_numpy(),

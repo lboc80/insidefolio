@@ -10,9 +10,13 @@ from typing import Any
 import pytest
 
 from portfolio_xray.config import AppConfig
+from portfolio_xray.lookthrough.overlap import overlap_summary
 from portfolio_xray.pipeline import PortfolioAnalysis, run_analysis
 from portfolio_xray.portfolio.schema import InstrumentType
 from portfolio_xray.prices.fx import SUBUNITS
+from portfolio_xray.report.build import build_document
+from portfolio_xray.report.i18n import Translator
+from portfolio_xray.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
 from portfolio_xray.testing.fakes import activate
 from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
 from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
@@ -23,10 +27,13 @@ from portfolio_xray.testing.stocks import (
     etfcompare_holdings,
     stock_listings,
 )
+from portfolio_xray.web.manual import Row, check, to_csv
 
 _EXCHANGE_OF_SUFFIX = {".DE": "GY", ".MI": "IM"}
 WORLD = "IE00B4L5Y983"
 EM = "IE00BKM4GZ66"
+BTP = "IT0005547408"
+_BTP_LISTING = [{"ticker": "BTPS 3.25 06/13/27 VALR", "exchCode": "MOT", "marketSector": "Govt"}]
 
 
 def _fund_listings(example_config: AppConfig) -> dict[str, list[dict[str, str]]]:
@@ -78,7 +85,7 @@ def openfigi(
     example_config: AppConfig, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> FakeOpenFigi:
     monkeypatch.chdir(tmp_path)
-    fake = FakeOpenFigi({**_fund_listings(example_config), **stock_listings()})
+    fake = FakeOpenFigi({**_fund_listings(example_config), **stock_listings(), BTP: _BTP_LISTING})
     install(monkeypatch, fake)
     return fake
 
@@ -193,8 +200,12 @@ def test_apple_held_directly_and_in_a_fund_is_one_company(
     direct = lt.direct.set_index("company")
     assert direct.loc[row["company"], "direct"] == pytest.approx(direct_value)
     assert direct.loc[row["company"], "in_funds"] == pytest.approx(row["value"] - direct_value)
-    # held twice, so counted among the companies held through several positions
-    assert lt.overlap is not None and lt.overlap.n_multi >= 1
+    # a direct share is not a fund: Apple is not "in more than one fund" for it
+    assert lt.overlap is not None
+    funds_only = overlap_summary(lt.rows[~lt.rows["fund"].isin(result.stocks)])
+    assert funds_only is not None and lt.overlap.n_multi == funds_only.n_multi
+    itemised = lt.rows[~lt.rows["residual"]]
+    assert lt.overlap.base == pytest.approx(float(itemised["value_eur"].sum()))  # shares included
 
 
 def test_a_portfolio_of_shares_only(
@@ -254,3 +265,76 @@ def test_without_country_or_sector_the_isin_stands_in_with_a_warning(
     cached = json.loads((tmp_path / "holdings" / "stocks.json").read_text(encoding="utf-8"))
     assert STOCKS["bp"].isin not in cached  # the error is not remembered
     assert cached[STOCKS["nestle"].isin]["profile"]["country"] is None
+
+
+# ------------------------------------------------------------- with a bond
+def test_funds_shares_and_a_bond_without_yaml(
+    scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
+) -> None:
+    btp = line(BTP, "BTP VALORE SC GIU27 EUR CUM", 8108.0, 8000.0, price=101.35, avg_cost=100.0)
+    funds = [
+        line(WORLD, "ISHARES CORE MSCI WORLD UCITS ETF", 30000.0),
+        line(EM, "ISHARES CORE MSCI EM IMI UCITS ETF", 8000.0),
+    ]
+    stocks = [stock_line(scenario, s, 2000.0) for s in STOCKS.values()]
+    result = analyse(scenario, write_portfolio(tmp_path / "all.json", [*funds, *stocks, btp]))
+    assert set(result.bond_values) == {BTP}
+    assert result.stocks == {s.ticker for s in STOCKS.values()}
+    assert len(result.funds) == 2 and not set(result.funds) & result.stocks
+    assert result.lookthrough is not None
+    assert not result.diagnostics.has("bond_not_configured")
+
+
+# ---------------------------------------------------------------- the report
+def _markdown(result: PortfolioAnalysis, tmp_path: Path, language: str) -> str:
+    config = AppConfig.model_validate({"report": {"language": language}})
+    path = tmp_path / f"report_{language}.md"
+    MarkdownRenderer(path, Translator(language), MarkdownOptions(png=False)).render(
+        build_document(result, config)
+    )
+    return path.read_text(encoding="utf-8")
+
+
+def test_the_report_counts_shares_apart_and_never_calls_them_funds(
+    scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
+) -> None:
+    result = analyse(scenario, mixed_portfolio(tmp_path, scenario))
+    en = _markdown(result, tmp_path, "en")
+    assert "2 funds, 6 single shares, 0 individual bonds" in en
+    assert "Companies held directly and through funds" in en
+    assert "ETF sleeve" not in en and "fund sleeve" not in en
+    it = _markdown(result, tmp_path, "it")
+    assert "2 fondi, 6 azioni singole, 0 obbligazioni singole" in it
+    assert "Aziende detenute sia direttamente sia tramite fondi" in it
+    assert "quota ETF" not in it.lower()
+
+
+def test_an_etf_only_report_keeps_its_count() -> None:
+    from portfolio_xray.report.build import _positions
+
+    class Only:
+        funds = ["A", "B"]
+        stocks: frozenset[str] = frozenset()
+        bond_values = {"X": 1.0}
+
+    assert _positions(Only(), Translator("en")) == "2 funds, 1 individual bonds"  # type: ignore[arg-type]
+
+
+# ----------------------------------------------------------------- the web page
+def test_a_share_typed_into_the_web_page_is_analysed(
+    scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
+) -> None:
+    apple = STOCKS["apple"]
+    rows, errors = check(
+        [
+            Row(WORLD, "World", "300", "80"),
+            Row(apple.isin, "", str(round(3000.0 / eur_last(scenario, apple), 4)), "150"),
+        ]
+    )
+    assert errors == []
+    path = tmp_path / "typed.csv"
+    path.write_text(to_csv(rows), encoding="utf-8")
+    result = analyse(scenario, path)
+    assert "AAPL" in result.stocks
+    assert result.values["AAPL"] == pytest.approx(3000.0, rel=1e-3)
+    assert result.lookthrough is not None
