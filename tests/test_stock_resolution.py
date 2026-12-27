@@ -339,3 +339,73 @@ def test_a_configured_instrument_without_ticker_or_type_gets_both(
     apple = config.instruments[APPLE]
     assert (apple.ticker, apple.security_type, apple.label) == ("AAPL", "common_stock", "Apple")
     assert apple.ticker_alternatives  # the other listings, for when AAPL has no prices
+
+
+# --------------------------------------------------------------- unknown types
+ODD = "US0000000001"
+
+
+def _odd(*kinds: str, sector: str = "Equity") -> list[dict[str, str]]:
+    return [
+        {**_listing(code, "ABC", "ABC CORP", kind), "marketSector": sector}
+        for code, kind in zip(("US", "UN", "UW"), kinds, strict=False)
+    ]
+
+
+def _complete(
+    listings: list[dict[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    configured: AppConfig | None = None,
+    **kwargs: Any,
+) -> tuple[AppConfig, Diagnostics]:
+    diag = Diagnostics()
+    resolver = make({ODD: listings}, monkeypatch, diagnostics=diag, **kwargs)
+    portfolio = _portfolio((ODD, "ABC CORP", 1000.0))
+    config = complete_config(configured or AppConfig(), portfolio, resolver, diag)
+    return config, diag
+
+
+@pytest.mark.parametrize(
+    "kinds",
+    [("Common Stock", "Depositary Receipt"), ("Unit",), ("Closed-End Fund", "Closed-End Fund")],
+)
+def test_an_unknown_or_disagreeing_type_is_a_fund_with_a_warning(
+    kinds: tuple[str, ...], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config, diag = _complete(_odd(*kinds), monkeypatch)
+    assert not config.instruments[ODD].is_stock
+    [warning] = [d for d in diag if d.code == "security_type_unknown"]
+    assert warning.severity == "warning"
+    assert warning.context["types"] == sorted(set(kinds))
+    assert "security_type" in warning.message
+
+
+def test_a_known_type_or_no_type_at_all_says_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    for listings in (_odd("Mutual Fund"), [{"exchCode": "US", "ticker": "ABC"}]):
+        _, diag = _complete(listings, monkeypatch)
+        assert not diag.has("security_type_unknown")
+
+
+def test_a_commodity_line_beside_the_fund_does_not_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Xetra-Gold: an ETP listing and a spot commodity line
+    listings = [*_odd("Mutual Fund"), *_odd("Comdty", sector="Comdty")]
+    _, diag = _complete(listings, monkeypatch)
+    assert not diag.has("security_type_unknown")
+
+
+def test_a_configured_type_silences_the_warning(monkeypatch: pytest.MonkeyPatch) -> None:
+    configured = AppConfig(instruments={ODD: InstrumentConfig(security_type="common_stock")})
+    config, diag = _complete(_odd("Unit"), monkeypatch, configured)
+    assert config.instruments[ODD].is_stock
+    assert not diag.has("security_type_unknown")
+
+
+def test_the_unknown_type_is_remembered_in_the_cache(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    cache = tmp_path / "tickers.json"
+    _complete(_odd("Unit"), monkeypatch, cache_file=cache)
+    _, diag = _complete([], monkeypatch, cache_file=cache)  # from the cache only
+    assert diag.has("security_type_unknown")

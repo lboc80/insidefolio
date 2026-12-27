@@ -142,6 +142,9 @@ class IsinResolver:
         OpenFIGI (``None`` when OpenFIGI does not say it with certainty)."""
         self.alternatives: dict[str, list[str]] = {}
         """ISIN → other Yahoo listings of a stock, best first."""
+        self.unknown_types: dict[str, list[str]] = {}
+        """ISIN → the types OpenFIGI gave, when they are not one known type
+        (an unmapped type, or listings that disagree)."""
 
     # ---------------------------------------------------------------- public
     @property
@@ -177,6 +180,8 @@ class IsinResolver:
                 self.security_types[isin] = cached.get("type")
                 if cached.get("alternatives"):
                     self.alternatives[isin] = list(cached["alternatives"])
+                if cached.get("openfigi_types"):
+                    self.unknown_types[isin] = list(cached["openfigi_types"])
                 continue
             if not self._config.enabled:
                 result[isin] = cached
@@ -221,6 +226,8 @@ class IsinResolver:
         entry: dict[str, Any] = {"ticker": ticker, "type": self.security_types.get(isin)}
         if self.alternatives.get(isin):
             entry["alternatives"] = self.alternatives[isin]
+        if self.unknown_types.get(isin):
+            entry["openfigi_types"] = self.unknown_types[isin]
         return entry
 
     def search_government_bonds(self, issuer: str, first: date, last: date) -> list[str]:
@@ -323,7 +330,8 @@ class IsinResolver:
                     self.bonds[isin] = description
                     return None
 
-        security_type = _security_type(data)
+        kinds = _types_seen(data)
+        security_type = _SECURITY_TYPES.get(kinds[0]) if len(kinds) == 1 else None
         stock = security_type in STOCK_SECURITY_TYPES
         rank = self._stock_rank(isin) if stock else self._rank
         seen: list[str] = []
@@ -359,6 +367,8 @@ class IsinResolver:
         ordered = [ticker for _, _, ticker in sorted(candidates)]
         best = ordered[0]
         self.security_types[isin] = security_type
+        if security_type is None and kinds:
+            self.unknown_types[isin] = kinds
         if stock:
             others = list(dict.fromkeys(t for t in ordered if t != best))
             if others:
@@ -430,17 +440,16 @@ class IsinResolver:
             )
 
 
-def _security_type(data: Sequence[object]) -> SecurityType | None:
-    """The security type of an ISIN when every OpenFIGI listing agrees on it
-    (``None`` when they disagree or do not say)."""
-    kinds = {
-        entry.get("securityType2")
-        for entry in data
-        if isinstance(entry, dict) and entry.get("securityType2")
-    }
-    if len(kinds) != 1:
-        return None
-    return _SECURITY_TYPES.get(str(kinds.pop()))
+def _types_seen(data: Sequence[object]) -> list[str]:
+    """The ``securityType2`` values of an ISIN's listings, sorted, once each.
+
+    Only the equity listings count when there are any: an ETC can also come
+    with a spot commodity line (``Comdty``), which says nothing about the
+    product itself. The type is known when this is one value of the map.
+    """
+    entries = [e for e in data if isinstance(e, dict) and e.get("securityType2")]
+    equity = [e for e in entries if e.get("marketSector") in (None, "Equity")]
+    return sorted({str(e["securityType2"]) for e in equity or entries})
 
 
 def _readable_entry(value: object) -> bool:
@@ -453,5 +462,7 @@ def _readable_entry(value: object) -> bool:
     kind = value.get("type")
     if kind is not None and kind not in _SECURITY_TYPES.values():
         return False
-    others = value.get("alternatives", [])
-    return isinstance(others, list) and all(isinstance(o, str) for o in others)
+    return all(
+        isinstance(listed, list) and all(isinstance(o, str) for o in listed)
+        for listed in (value.get("alternatives", []), value.get("openfigi_types", []))
+    )

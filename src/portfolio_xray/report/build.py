@@ -34,7 +34,7 @@ SECTIONS: dict[str, SectionBuilder] = {
 
 CONCLUSIONS = "conclusions"
 
-_UP_FRONT = ("bounds_recomputed", "proxy_by_index", "proxy_by_focus")
+_UP_FRONT = ("bounds_recomputed", "proxy_by_index", "proxy_by_focus", "security_type_unknown")
 """Diagnostics said at the start of the report, after the lines left out."""
 
 

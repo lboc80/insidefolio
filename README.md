@@ -139,7 +139,9 @@ Yahoo Finance, which cover what trades on an exchange.
 
 **Single stocks** need nothing but their ISIN in the portfolio file (or a row on
 the web page): OpenFIGI says the ISIN is a stock (common, preferred, ADR or
-REIT), and the stock is priced on its home exchange (an Italian stock in Milan,
+REIT; when its type is unknown or its listings disagree, it is treated as a
+fund and the report says so, and `security_type:` under `instruments:` settles
+it), and the stock is priced on its home exchange (an Italian stock in Milan,
 a Spanish one in Madrid, a US one in New York), else on a US exchange, else on
 the first listing with prices. In the look-through a stock is one company: its
 official name, country and sector come from Yahoo (when Yahoo does not give

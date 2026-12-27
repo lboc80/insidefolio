@@ -747,10 +747,10 @@ def _lookthrough_blocks(
                 [
                     r["fund"],
                     _num(float(r["value"]), 0),
-                    r["source"],
+                    t(p + "stock_source") if r["origin"] == "stock" else r["source"],
                     _pct(float(r["covered"]), 0),
                     int(r["count"]),
-                    r["note"],
+                    t(p + "stock_note") if r["origin"] == "stock" else r["note"],
                 ]
                 for r in cov.to_dict("records")
             ],

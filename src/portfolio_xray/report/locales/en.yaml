@@ -214,6 +214,9 @@ diagnostics:
   holdings_file_unreadable: "{ticker}: manual file {file} unusable ({error})"
   lookthrough_not_equity: "{tickers}: not equity funds, so they are outside the look-through; the percentages of the equity are about the other positions."
   lookthrough_no_equity: "No equity fund to look through."
+  lookthrough_stock_country_estimated: "{name} ({ticker}): Yahoo gives no country, so it is estimated from the ISIN ({country}); its currency exposure follows from it."
+  lookthrough_stock_sector_missing: "{name} ({ticker}): Yahoo gives no sector, so it is counted under n/a."
+  security_type_unknown: "{name} ({isin}): OpenFIGI calls it {types}, not one known type (fund, common stock, preferred, ADR, REIT), so it is treated as a fund. If it is a single stock, set `security_type:` under `instruments:` (common_stock, preferred, adr or reit)."
   lookthrough_low_coverage: "Holdings cover only {coverage:.0%} of the equity (minimum {minimum:.0%}): companies, countries and sectors would not be representative, so they are skipped."
 
 web:
@@ -403,6 +406,8 @@ sections:
       moves with the factor, a negative one against it. The proxies are
       US-centric: read the signs, not the absolute levels.
   concentration:
+    stock_source: "Yahoo (company profile)"
+    stock_note: "single stock"
     title: Concentration and look-through
     summary: holdings by company, country, sector; overlaps
     indicator: Indicator

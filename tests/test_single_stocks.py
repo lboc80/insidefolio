@@ -266,6 +266,11 @@ def test_without_country_or_sector_the_isin_stands_in_with_a_warning(
     assert STOCKS["bp"].isin not in cached  # the error is not remembered
     assert cached[STOCKS["nestle"].isin]["profile"]["country"] is None
 
+    it = _markdown(result, tmp_path, "it")
+    assert "Yahoo non indica il paese, quindi è stimato dall'ISIN (Svizzera)" in it
+    assert "Yahoo non indica il settore" in it
+    assert "Yahoo gives no" not in it
+
 
 # ------------------------------------------------------------- with a bond
 def test_funds_shares_and_a_bond_without_yaml(
@@ -307,6 +312,10 @@ def test_the_report_counts_stocks_apart_and_never_calls_them_funds(
     assert "2 fondi, 6 azioni singole, 0 obbligazioni singole" in it
     assert "Aziende detenute sia direttamente sia tramite fondi" in it
     assert "quota ETF" not in it.lower()
+    # the coverage table names the stocks' source and kind in each language
+    assert "| azione singola |" in it and "single stock" not in it
+    assert "Yahoo (profilo della società)" in it
+    assert "| single stock |" in en and "Yahoo (company profile)" in en
 
 
 def test_an_etf_only_report_keeps_its_count() -> None:
@@ -338,3 +347,25 @@ def test_a_stock_typed_into_the_web_page_is_analysed(
     assert "AAPL" in result.stocks
     assert result.values["AAPL"] == pytest.approx(3000.0, rel=1e-3)
     assert result.lookthrough is not None
+
+
+def test_an_unknown_openfigi_type_is_said_up_front(
+    scenario: ReferenceScenario,
+    example_config: AppConfig,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    listings = {**_fund_listings(example_config), **stock_listings()}
+    listings[EM] = [{**listings[EM][0], "securityType2": "Unit"}]
+    install(monkeypatch, FakeOpenFigi(listings))
+    positions = [
+        line(WORLD, "ISHARES CORE MSCI WORLD UCITS ETF", 30000.0),
+        line(EM, "ISHARES CORE MSCI EM IMI UCITS ETF", 8000.0),
+    ]
+    result = analyse(scenario, write_portfolio(tmp_path / "odd.json", positions))
+    [warning] = [d for d in result.diagnostics if d.code == "security_type_unknown"]
+    assert warning.context["isin"] == EM
+    it = _markdown(result, tmp_path, "it")
+    first = it.split("\n## ")[1]
+    assert "OpenFIGI lo classifica come Unit" in first and "`security_type:`" in first

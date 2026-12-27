@@ -282,6 +282,9 @@ diagnostics:
   holdings_file_unreadable: "{ticker}: file manuale {file} non utilizzabile ({error})"
   lookthrough_not_equity: "{tickers}: non sono fondi azionari, quindi restano fuori dal look-through; le percentuali della parte azionaria riguardano le altre posizioni."
   lookthrough_no_equity: "Nessun fondo azionario da analizzare in trasparenza."
+  lookthrough_stock_country_estimated: "{name} ({ticker}): Yahoo non indica il paese, quindi è stimato dall'ISIN ({country}); da esso deriva anche l'esposizione valutaria."
+  lookthrough_stock_sector_missing: "{name} ({ticker}): Yahoo non indica il settore, quindi è conteggiata sotto n.d."
+  security_type_unknown: "{name} ({isin}): OpenFIGI lo classifica come {types}, non un tipo noto (fondo, azione ordinaria, privilegiata, ADR, REIT), quindi è trattato come un fondo. Se è un'azione singola, imposta `security_type:` sotto `instruments:` (common_stock, preferred, adr o reit)."
   lookthrough_low_coverage: "Le partecipazioni coprono solo il {coverage:.0%} dell'azionario (minimo {minimum:.0%}): società, paesi e settori non sarebbero rappresentativi, quindi vengono saltati."
 
 web:
@@ -472,6 +475,8 @@ sections:
       portafoglio si muove col fattore, uno negativo in senso contrario. I
       proxy sono centrati sugli USA: leggere i segni, non i livelli assoluti.
   concentration:
+    stock_source: "Yahoo (profilo della società)"
+    stock_note: "azione singola"
     title: Concentrazione e look-through
     summary: titoli per azienda, paese, settore; sovrapposizioni
     indicator: Indicatore

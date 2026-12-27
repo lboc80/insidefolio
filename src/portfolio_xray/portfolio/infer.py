@@ -177,6 +177,19 @@ def complete_config(
             continue
         security_type = resolver.security_types.get(p.isin)
         others = resolver.alternatives.get(p.isin, [])
+        seen = resolver.unknown_types.get(p.isin)
+        if seen and (existing is None or existing.security_type is None):
+            diagnostics.warn(
+                "security_type_unknown",
+                f"{p.name} ({p.isin}): OpenFIGI calls it {', '.join(seen)}, not one known type"
+                " (fund, common stock, preferred, ADR, REIT), so it is treated as a fund. If it"
+                " is a single stock, set `security_type:` under `instruments:` (common_stock,"
+                " preferred, adr or reit).",
+                isin=p.isin,
+                name=p.name,
+                ticker=ticker,
+                types=list(seen),
+            )
         if existing is not None:
             update: dict[str, object] = {"ticker": ticker}
             if existing.security_type is None and security_type is not None:
