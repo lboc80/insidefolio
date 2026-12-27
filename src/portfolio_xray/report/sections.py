@@ -37,6 +37,7 @@ from portfolio_xray.risk.stress import by_loss
 
 if TYPE_CHECKING:
     from portfolio_xray.pipeline import LookthroughSection, PortfolioAnalysis
+    from portfolio_xray.prices.panel import HistoryWindow
 
 __all__ = [
     "black_litterman",
@@ -51,6 +52,10 @@ __all__ = [
 ]
 
 INERT_SHIFT = 0.05
+
+_HISTORY_CUTS = ("history_cut_short", "history_cut_short_together")
+"""Positions whose late first price cuts the common history: said where the
+figures that rest on it are."""
 
 
 # --------------------------------------------------------------------- helpers
@@ -357,7 +362,7 @@ def efficient_frontier(a: PortfolioAnalysis, config: AppConfig, t: Translator) -
 def risk(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     p = "sections.risk."
     th = config.model.thresholds
-    blocks: list[Block] = []
+    blocks: list[Block] = _callouts(t, [x for x in a.diagnostics if x.code in _HISTORY_CUTS])
     d = a.risk_decomposition
 
     blocks.append(
@@ -938,24 +943,32 @@ def conclusions(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Secti
     def eur(v: float | None) -> str:
         return t("common.na") if v is None else f"EUR {v:,.0f}"
 
+    def months(window: HistoryWindow | None, years: int | None = None) -> str:
+        if window is None:
+            return t(p + "history_years", years=years) if years else t("common.na")
+        if years is not None and window.months >= 12 * years - 1:
+            return t(p + "history_years", years=years)
+        return t(p + "history_months", m=f"{window.months:.0f}")
+
     group = m.highlight_group
+    full = months(a.full_history)
     indicators: list[tuple[str, str] | str] = [
         t(
             p + "group_mv",
-            years=config.model.history_years,
+            history=months(a.model_history, config.model.history_years),
             rf=f"{config.model.risk_free_rate:.1%}",
         ),
         (t(p + "mv_return"), pct(m.mv_return)),
         (t(p + "mv_vol"), pct(m.mv_vol)),
         (t(p + "mv_sharpe"), num(m.mv_sharpe)),
-        t(p + "group_current"),
+        t(p + "group_current", history=full),
         (t(p + "current_sharpe"), num(m.current_sharpe)),
         (t(p + "total_vol"), pct(m.total_vol)),
         (t(p + "sleeve_vol"), pct(m.sleeve_vol)),
         t(p + "group_projection"),
         (t(p + "mc_cagr", years=m.mc_horizon_years), pct(m.mc_cagr)),
         (t(p + "mc_cvar5"), eur(m.mc_cvar5)),
-        (t(p + "max_dd", since=m.max_dd_from or "?"), pct(m.max_dd)),
+        (t(p + "max_dd", history=full, since=m.max_dd_from or "?"), pct(m.max_dd)),
         t(p + "group_diversification"),
         (t(p + "enb"), num(m.enb)),
         (t(p + "usd"), pct(m.usd_share)),
@@ -966,14 +979,16 @@ def conclusions(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Secti
             (t(p + "group_equity", group=group), pct(m.highlight_equity)),
             (t(p + "group_benchmark", group=group), pct(m.highlight_benchmark)),
         ]
+    width = max([34, *(len(item[0]) + 2 for item in indicators if not isinstance(item, str))])
     lines: list[str] = []
     for item in indicators:
         if isinstance(item, str):
             lines += ["", item]
         else:
-            lines.append(f"  {item[0]:<34}{item[1]:>14}")
+            lines.append(f"  {item[0]:<{width}}{item[1]:>14}")
 
     blocks: list[Block] = [
+        *_callouts(t, [x for x in a.diagnostics if x.code in _HISTORY_CUTS]),
         Heading(t(p + "indicators"), 2),
         Paragraph(t(p + "indicators_note")),
         Preformatted("\n".join(lines).strip("\n")),

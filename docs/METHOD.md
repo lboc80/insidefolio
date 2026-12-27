@@ -112,6 +112,17 @@ currency noise to a euro fund.
 The proxy is an assumption: the extended part is what the proxy did, not what
 the fund would have done. Pick a proxy that tracks the same market.
 
+**The common history.** Every position is measured on the same dates, so the
+history starts at the latest first price, after any proxy extension. A stock
+listed three months ago, even at 1 % of the portfolio, leaves three months for
+the covariance, the drawdown and the rolling windows of the whole portfolio.
+No price is invented and no position is left out. Instead the run warns when
+one position, or a few that start within a year of each other, cut the history
+by at least 12 months and to less than two thirds of what it would otherwise
+be. The warning names the position, its weight, its first price and the start
+the others would give. It appears in the risk section and in the conclusions,
+and the conclusions say on how many months their figures rest.
+
 ## 5. One risk-free rate
 
 `risk_free_rate` (3.5 % by default) is the single risk-free rate of the whole

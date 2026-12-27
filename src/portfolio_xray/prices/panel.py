@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
 
 import pandas as pd
 
@@ -26,18 +28,32 @@ ToEur = Callable[[PriceSeries, Interval], pd.Series]
 """``to_eur(found, interval)`` → the series of ``found`` converted to EUR."""
 
 __all__ = [
+    "MIN_GAIN_MONTHS",
+    "MIN_GAIN_RATIO",
     "WEEKS_PER_YEAR",
+    "HistoryWindow",
     "SeriesFetcher",
+    "ShortHistory",
     "ToEur",
     "download_panel",
     "estimation_panel",
+    "history_starts",
     "model_panel",
+    "short_histories",
 ]
 
 WEEKS_PER_YEAR = 52
 """Annualisation factor of weekly returns: a fixed convention, so that windows
 of different years annualise alike (a calendar year has 52 or 53 ISO weeks,
 52.18 on average)."""
+
+DAYS_PER_MONTH = 30.44
+
+MIN_GAIN_MONTHS = 12
+"""A position cuts the common history when, without it, the history would be
+at least this many months longer..."""
+MIN_GAIN_RATIO = 1.5
+"""... and at least this many times as long."""
 
 _ISIN_RE = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")
 
@@ -295,3 +311,94 @@ def estimation_panel(
     if weekly:
         return panel.resample("W-FRI").last().dropna(), WEEKS_PER_YEAR
     return panel, 252
+
+
+# ------------------------------------------------------------- common history
+@dataclass(frozen=True)
+class HistoryWindow:
+    """The dates a price panel spans."""
+
+    start: date
+    end: date
+
+    @property
+    def months(self) -> float:
+        """Length in months."""
+        return (self.end - self.start).days / DAYS_PER_MONTH
+
+    @classmethod
+    def of(cls, panel: pd.DataFrame) -> HistoryWindow:
+        """The window of ``panel`` (a non-empty, date-indexed frame)."""
+        return cls(pd.Timestamp(panel.index[0]).date(), pd.Timestamp(panel.index[-1]).date())
+
+
+@dataclass(frozen=True)
+class ShortHistory:
+    """A position whose late first price cuts the history every position is
+    measured on."""
+
+    ticker: str
+    start: pd.Timestamp
+    """Its first price: the common history cannot start earlier."""
+    start_without: pd.Timestamp
+    """Where the common history would start without it and without ``together``."""
+    together: tuple[str, ...]
+    """The other positions that start no earlier and have to go with it."""
+
+
+def history_starts(panel: pd.DataFrame) -> dict[str, pd.Timestamp]:
+    """The first price of each column of ``panel`` (before any alignment)."""
+    index = pd.DatetimeIndex(panel.index)
+    starts: dict[str, pd.Timestamp] = {}
+    for column in panel.columns:
+        present = index[panel[column].notna().to_numpy()]
+        if len(present):
+            starts[str(column)] = present[0]
+    return starts
+
+
+def short_histories(
+    starts: Mapping[str, pd.Timestamp],
+    end: pd.Timestamp,
+    *,
+    min_gain_months: float = MIN_GAIN_MONTHS,
+    min_ratio: float = MIN_GAIN_RATIO,
+) -> list[ShortHistory]:
+    """The positions that cut the common history in a relevant way.
+
+    The common history starts at the latest first price. The positions that
+    start latest, together with those starting less than ``min_gain_months``
+    before the next one (several young stocks: without any single one nothing
+    changes, without all of them a lot does), are a group. The group is
+    reported when leaving it out would make the history at least
+    ``min_gain_months`` longer *and* ``min_ratio`` times as long, each member
+    with the start the others would give; the search then goes on from that
+    longer history, so a staircase of young positions is reported step by
+    step. Nothing is removed from any calculation: this only says why the
+    window is short.
+    """
+    ordered = sorted(starts.items(), key=lambda item: (item[1], item[0]), reverse=True)
+    found: list[ShortHistory] = []
+    removed: list[str] = []
+    current = 0
+    while current < len(ordered) - 1:
+        k = current + 1
+        while k < len(ordered) and _months(ordered[k][1], ordered[k - 1][1]) < min_gain_months:
+            k += 1
+        if k == len(ordered):
+            break
+        window = _months(ordered[current][1], end)
+        longer = _months(ordered[k][1], end)
+        if longer - window < min_gain_months or longer < min_ratio * window:
+            break
+        group = [ticker for ticker, _ in ordered[current:k]]
+        for ticker, start in ordered[current:k]:
+            others = (*removed, *(g for g in group if g != ticker))
+            found.append(ShortHistory(ticker, start, ordered[k][1], tuple(others)))
+        removed += group
+        current = k
+    return found
+
+
+def _months(start: pd.Timestamp, end: pd.Timestamp) -> float:
+    return (end - start).days / DAYS_PER_MONTH

@@ -100,7 +100,15 @@ from portfolio_xray.prices.fx import (
 from portfolio_xray.prices.fx import to_eur as fx_to_eur
 from portfolio_xray.prices.http import http_get
 from portfolio_xray.prices.justetf import JustEtfProvider
-from portfolio_xray.prices.panel import SeriesFetcher, ToEur, estimation_panel, model_panel
+from portfolio_xray.prices.panel import (
+    HistoryWindow,
+    SeriesFetcher,
+    ToEur,
+    estimation_panel,
+    history_starts,
+    model_panel,
+    short_histories,
+)
 from portfolio_xray.prices.splice import build_extended_panel
 from portfolio_xray.prices.yahoo import YahooProvider
 from portfolio_xray.risk.currency import exposure as currency_exposure
@@ -286,6 +294,12 @@ class PortfolioAnalysis:
     every figure are about the rest."""
     stocks: frozenset[str] = frozenset()
     """The tickers among ``tickers`` that are single stocks, not funds."""
+    model_history: HistoryWindow | None = None
+    """The dates of the panel the optimisations are estimated on (at most
+    ``history_years``, from the latest first price on)."""
+    full_history: HistoryWindow | None = None
+    """The dates of the full common history: drawdown, rolling windows and the
+    volatility of the current sleeve."""
 
     @property
     def funds(self) -> list[str]:
@@ -375,28 +389,27 @@ def run_analysis(
 
     stage("Building the 10-year price panel")
     model = config.model
-    panel_10y = model_panel(
+    # Built once, after the proxy extension: both panels cut it, and the start
+    # of each series tells which position shortens the common history.
+    extended, _sources = build_extended_panel(
         tickers,
-        years=model.history_years,
-        fetch=fetcher.get_eur,
-        proxies=proxies,
-        fallbacks=fallbacks,
+        fetcher.get_eur,
+        proxies,
+        fallbacks,
+        interval="1d",
         min_months_direct=model.min_months_direct,
         use_extension=model.proxy_extension,
         diagnostics=diagnostics,
     )
+    if extended is None:
+        raise RuntimeError("No prices available (data source unreachable?)")
+    panel_10y = model_panel(extended, years=model.history_years)
     weekly_10y, freq_10y = estimation_panel(panel_10y, weekly=model.weekly_covariance)
 
     stage("Building the full-history price panel")
-    panel_full = model_panel(
-        tickers,
-        years=None,
-        fetch=fetcher.get_eur,
-        proxies=proxies,
-        fallbacks=fallbacks,
-        min_months_direct=model.min_months_direct,
-        use_extension=model.proxy_extension,
-        diagnostics=diagnostics,
+    panel_full = model_panel(extended, years=None)
+    _warn_short_histories(
+        extended, panel_full, values, total_value, isin_by_ticker, portfolio, diagnostics
     )
     weekly_full, freq_full = estimation_panel(panel_full, weekly=model.weekly_covariance)
 
@@ -608,10 +621,55 @@ def run_analysis(
         diagnostics=diagnostics,
         left_out_value=left_out_value,
         stocks=frozenset(t for t in tickers if _is_stock(config, isin_by_ticker, t)),
+        model_history=HistoryWindow.of(panel_10y),
+        full_history=HistoryWindow.of(panel_full),
     )
 
 
 # ------------------------------------------------------------------ helpers
+def _warn_short_histories(
+    extended: pd.DataFrame,
+    panel_full: pd.DataFrame,
+    values: Mapping[str, float],
+    total_value: float,
+    isin_by_ticker: Mapping[str, str],
+    portfolio: Portfolio,
+    diagnostics: Diagnostics,
+) -> None:
+    """A warning for each position whose late first price cuts the history
+    every position is measured on (see :func:`~portfolio_xray.prices.panel.short_histories`).
+
+    The start is the one after the proxy extension: a young fund with a proxy
+    is measured from the proxy's start, one without from its own.
+    """
+    names = {p.isin: p.name for p in portfolio.positions}
+    window = HistoryWindow.of(panel_full)
+    end = pd.Timestamp(panel_full.index[-1])
+    for cut in short_histories(history_starts(extended), end):
+        without = HistoryWindow(cut.start_without.date(), window.end)
+        isin = isin_by_ticker.get(cut.ticker, "")
+        share = values.get(cut.ticker, 0.0) / total_value if total_value else 0.0
+        code = "history_cut_short_together" if cut.together else "history_cut_short"
+        together = f" and without {', '.join(cut.together)}" if cut.together else ""
+        diagnostics.warn(
+            code,
+            f"{names.get(isin) or cut.ticker} ({cut.ticker}, {share:.1%} of the portfolio) has "
+            f"prices only from {cut.start.date()}, so the common history of all positions "
+            f"starts there: covariance, drawdown and rolling windows rest on "
+            f"{window.months:.0f} months. Without it{together} they would start on "
+            f"{without.start} ({without.months:.0f} months).",
+            ticker=cut.ticker,
+            isin=isin,
+            name=names.get(isin) or cut.ticker,
+            weight=f"{share:.1%}",
+            start=cut.start.date().isoformat(),
+            start_without=without.start.isoformat(),
+            months=f"{window.months:.0f}",
+            months_without=f"{without.months:.0f}",
+            together=list(cut.together),
+        )
+
+
 def _is_stock(config: AppConfig, isin_by_ticker: Mapping[str, str], ticker: str) -> bool:
     instrument = config.instruments.get(isin_by_ticker.get(ticker, ticker))
     return instrument is not None and instrument.is_stock

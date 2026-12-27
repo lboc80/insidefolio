@@ -274,6 +274,8 @@ diagnostics:
   proxy_by_index: "{name} ({isin}) è stato lanciato {months} mesi fa: prima del suo primo prezzo il suo storico è quello di {proxy}, un fondo sullo stesso indice o su uno molto vicino ({matched})."
   proxy_by_focus: "{name} ({isin}) è stato lanciato {months} mesi fa: prima del suo primo prezzo il suo storico è quello di {proxy}, un fondo ampio dello stesso mercato ({matched}), non del suo indice. È un'approssimazione."
   mc_short_history_estimated: "{ticker}: solo {months} mesi di storico; nelle simulazioni la sua volatilità è {sigma:.1%} e la correlazione con le altre posizioni {rho:.2f}, stimate dalle posizioni con uno storico più lungo."
+  history_cut_short: "{name} ({ticker}, {weight} del portafoglio) ha prezzi solo dal {start}, quindi la storia comune di tutte le posizioni parte da lì: covarianza, drawdown e finestre mobili si basano su {months} mesi. Senza di essa partirebbe dal {start_without} ({months_without} mesi)."
+  history_cut_short_together: "{name} ({ticker}, {weight} del portafoglio) ha prezzi solo dal {start}, quindi la storia comune di tutte le posizioni parte da lì: covarianza, drawdown e finestre mobili si basano su {months} mesi. Senza di essa e senza {together}, che non iniziano prima, partirebbe dal {start_without} ({months_without} mesi)."
   mc_young_listing_default: "{ticker}: solo {months} mesi di storico (< {min_months}); si usa il rendimento annuo di default {default_return:.1%}."
   holdings_unavailable: "{ticker}: N/D: serve il file esatto dell'emittente in holdings/"
   holdings_source_failed: "{ticker}: {reason}"
@@ -537,18 +539,20 @@ sections:
     indicators_note: >-
       Raggruppati per fonte: rendimento e Sharpe vengono da modelli e orizzonti
       diversi, non sono una tripletta coerente.
-    group_mv: "— Ottimizzazione Mean-Variance (storia {years}a, rf {rf}) —"
+    group_mv: "— Ottimizzazione Mean-Variance (storia {history}, rf {rf}) —"
     mv_return: Rendimento atteso MV
     mv_vol: Volatilità MV
     mv_sharpe: Sharpe MV
-    group_current: "— Sleeve attuale (Sharpe: mu/cov di MV; vol: storia piena comune) —"
+    group_current: "— Sleeve attuale (Sharpe: mu/cov di MV; vol: storia piena comune, {history}) —"
     current_sharpe: Sharpe sleeve attuale
     total_vol: Vol. portafoglio totale
     sleeve_vol: Vol. fondi e azioni
     group_projection: "— Proiezione / rischio di coda —"
     mc_cagr: CAGR mediano (MC {years}a)
     mc_cvar5: CVaR 5% (MC, valore)
-    max_dd: "Max drawdown equity (dal {since})"
+    max_dd: "Max drawdown equity ({history} dal {since})"
+    history_years: "{years}a"
+    history_months: "{m} mesi"
     group_diversification: "— Diversificazione / concentrazione —"
     enb: Numero effettivo di scommesse
     usd: Esposizione USD
