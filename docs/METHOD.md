@@ -51,7 +51,14 @@ to par as it ages, so its return series says little about the next year. They
 are therefore left out of the covariance matrix and handled separately:
 
 - the **return** of a bond is its yield to maturity, computed from its cash
-  flows and the settlement date;
+  flows and the settlement date, earned only until the bond is repaid; after
+  maturity the money earns `risk_free_rate`. A bond bought at 95 and repaid at
+  100 in two months yields about 35 % a year, but for two months, not for the
+  whole one-year blend or the ten-year Monte Carlo. When no yield matches the
+  bond's value (103 for a bond repaid at 100 tomorrow) a warning says so and
+  the bond earns the risk-free rate; a bond a few days from maturity has a
+  duration of days, discounted at the risk-free rate when its yield is below
+  -50 %;
 - the **volatility** is the `annual_vol` you give for that bond, or
   `fixed_income_vol_default` (4 %) when you give none; it is an input, not an
   estimate from prices;
@@ -159,7 +166,7 @@ Bond, commodity and other non-equity funds are not looked through at all, so
 fund facts; for a fund you configure yourself, set `asset_class`.
 
 Two holdings are the same company when they share an ISIN or when their names,
-without legal form and share class, are equal.
+without legal form, share class and accents, are equal ("Nestlé" and "Nestle").
 
 **Overlap** between two funds answers "how much of these two is the same
 thing, in euro". For every company held by both, the common part is the
@@ -203,7 +210,11 @@ single holding of that company.
   market history), and a multivariate simulation), 10-year horizon, annual rebalancing by default. Seeds are fixed
   (`MC_SEED = 42`), so a run is reproducible. Each asset's expected return is
   multiplied by 0.70 and then limited to -2 % to 12 % (defaults). The summary includes the
-  average of the worst 5 % of outcomes (CVaR 5 %).
+  average of the worst 5 % of outcomes (CVaR 5 %). With a monthly
+  `contribution`, the median CAGR is the money-weighted rate, the one annual
+  rate that grows the starting value and every contribution to the median, so
+  contributions are not counted as return; without contributions it is the
+  plain `(median / start) ^ (1 / years) - 1`.
 - **Betas** (the market beta of the parametric scenarios, the factor
   sensitivities and the factor betas of the exposure section) are regressions
   of the fund on the market and the factors, all in euro (section 10).

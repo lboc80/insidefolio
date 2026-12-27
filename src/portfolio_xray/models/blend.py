@@ -27,7 +27,11 @@ __all__ = [
 
 @dataclass(frozen=True)
 class FixedIncomePosition:
-    """The three numbers the blend needs from one bond position."""
+    """The three numbers the blend needs from one bond position.
+
+    ``ytm`` is the annual rate the bond earns over the horizon of the
+    calculation: its yield to maturity until it is repaid, then the risk-free
+    rate (see :mod:`portfolio_xray.fixed_income.horizon`)."""
 
     value: float
     ytm: float

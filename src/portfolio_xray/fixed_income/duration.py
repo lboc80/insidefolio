@@ -18,12 +18,15 @@ __all__ = ["modified_duration", "price_change_for_shock"]
 _DAYS_PER_YEAR = 365.25
 
 
-def modified_duration(bond: BondConfig, market_value: float, as_of: date) -> float:
-    """Modified duration computed from the cash-flow schedule."""
+def modified_duration(
+    bond: BondConfig, market_value: float, as_of: date, rate: float | None = None
+) -> float:
+    """Modified duration computed from the cash-flow schedule, discounted at
+    ``rate``, or at the bond's own yield to maturity when ``rate`` is ``None``."""
     flows, _accrued = cash_flows(bond, as_of)
     if not flows:
         return 0.0
-    y = yield_to_maturity(bond, market_value, as_of)
+    y = yield_to_maturity(bond, market_value, as_of) if rate is None else rate
     pv_total = 0.0
     pv_t = 0.0
     for d, c in flows:

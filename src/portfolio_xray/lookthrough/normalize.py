@@ -9,6 +9,7 @@ they describe the issuer files, not the user's portfolio.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 import pandas as pd
 
@@ -262,8 +263,12 @@ def company_key(name: object) -> str:
     """Aggregation key of a company: the same issuer under different names or
     share classes collapses ("ALPHABET INC CLASS A" and "Alphabet Inc. C" →
     ``ALPHABET``). Trailing legal-form/class words are dropped, never the
-    first word, and with them the "and" of "& Co"."""
-    text = re.sub(r"[^A-Z0-9 ]", " ", str(name).upper().replace("&", " AND "))
+    first word, and with them the "and" of "& Co". Accents are dropped first,
+    so "Nestlé" and "Nestle" are one company."""
+    plain = "".join(
+        c for c in unicodedata.normalize("NFKD", str(name)) if not unicodedata.combining(c)
+    )
+    text = re.sub(r"[^A-Z0-9 ]", " ", plain.upper().replace("&", " AND "))
     words = [w for w in text.split() if w]
     while len(words) > 1 and words[-1] in _COMPANY_SUFFIXES:
         if " ".join(words) in _DISTINCT:

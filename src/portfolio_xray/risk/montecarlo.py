@@ -293,7 +293,7 @@ def simulate_gbm(
     fixed_income_value: float,
     mu_equity: float,
     sigma_equity: float,
-    fi_return: float,
+    fi_return: float | np.ndarray,
     fi_vol: float,
     contribution: float,
     *,
@@ -303,7 +303,9 @@ def simulate_gbm(
     seed: int,
 ) -> np.ndarray:
     """Geometric Brownian motion for the equity sleeve, arithmetic normal
-    steps for the fixed-income sleeve. The annual
+    steps for the fixed-income sleeve. ``fi_return`` is the sleeve's annual
+    rate, or one annual rate per step (bonds repaid within the horizon earn
+    the risk-free rate after maturity). The annual
     return is compounded: the log drift is ``log(1 + mu) - sigma^2 / 2`` so the
     median-consistent GBM reproduces ``mu`` (v4.10)."""
     rng = np.random.default_rng(seed)
@@ -357,7 +359,7 @@ def simulate_bootstrap(
     equity_value: float,
     fixed_income_value: float,
     portfolio_returns: np.ndarray,
-    fi_return: float,
+    fi_return: float | np.ndarray,
     fi_vol: float,
     contribution: float,
     mu_target: float,
@@ -431,7 +433,7 @@ def simulate_multivariate(
     equity_value: float,
     fixed_income_value: float,
     params: MonteCarloParameters,
-    fi_return: float,
+    fi_return: float | np.ndarray,
     fi_vol: float,
     contribution: float,
     rebalancing: Literal["annual", "semiannual"] | None,
@@ -464,7 +466,7 @@ def simulate_multivariate(
 
     n = horizon_years * steps_per_year
     n_sim = n_simulations
-    fi_step = (1 + fi_return) ** (1 / steps_per_year) - 1
+    fi_step = np.broadcast_to((1 + np.asarray(fi_return)) ** (1 / steps_per_year) - 1, (n,))
     rebalance_at = rebalance_steps(rebalancing, horizon_years, steps_per_year)
 
     eq_pos = np.outer(np.full(n_sim, float(equity_value)), initial_weights)
@@ -477,7 +479,7 @@ def simulate_multivariate(
         eq_pos = eq_pos * (1 + r_asset)
         if contribution:
             eq_pos = eq_pos + contribution * initial_weights
-        fi_r = fi_step + rng.normal(0, fi_vol / np.sqrt(steps_per_year), n_sim)
+        fi_r = fi_step[t] + rng.normal(0, fi_vol / np.sqrt(steps_per_year), n_sim)
         fi = fi * (1 + fi_r)
         if t in rebalance_at:
             eq_tot = eq_pos.sum(axis=1, keepdims=True)
@@ -492,6 +494,8 @@ def summarise(
     contributed_capital: float,
     *,
     horizon_years: int,
+    contribution: float = 0.0,
+    steps_per_year: int = 12,
 ) -> MonteCarloSummary:
     """Summary statistics of the final-value distribution, plus the loss
     probabilities.
@@ -501,10 +505,20 @@ def summarise(
     trajectories themselves start from equity + fixed income only (cash
     excluded). With cash present the CAGR is understated. This is a known
     legacy quirk and is reproduced as-is.
+
+    With a ``contribution`` added after every one of the ``steps_per_year``
+    steps, the CAGR is the money-weighted rate: the one annual rate that grows
+    ``initial_value`` and every contribution to the median, so contributions
+    are not counted as return.
     """
     finals = trajectories[:, -1]
     percentiles = {p: float(np.percentile(finals, p)) for p in _PERCENTILES}
-    cagr = (percentiles[50] / initial_value) ** (1 / horizon_years) - 1
+    if contribution:
+        cagr = _money_weighted_rate(
+            percentiles[50], initial_value, contribution, horizon_years, steps_per_year
+        )
+    else:
+        cagr = (percentiles[50] / initial_value) ** (1 / horizon_years) - 1
     var5 = np.percentile(finals, 5)
     tail = finals[finals <= var5]
     cvar5 = float(tail.mean()) if len(tail) else float(var5)
@@ -517,3 +531,32 @@ def summarise(
         prob_below_capital=prob_below_capital,
         prob_doubling=prob_doubling,
     )
+
+
+def _money_weighted_rate(
+    final: float, initial: float, contribution: float, horizon_years: int, steps_per_year: int
+) -> float:
+    """The annual rate ``r`` at which ``initial`` plus ``contribution`` at the
+    end of every step grow to ``final``, by bisection (the future value rises
+    with ``r``)."""
+    n = horizon_years * steps_per_year
+    remaining = np.arange(n - 1, -1, -1) / steps_per_year  # years each contribution grows
+
+    def excess(r: float) -> float:
+        growth = 1.0 + r
+        return float(
+            initial * growth**horizon_years + contribution * np.sum(growth**remaining) - final
+        )
+
+    lo, hi = -0.9999, 1.0
+    if excess(lo) >= 0:
+        return lo
+    while excess(hi) < 0 and hi < 1e3:
+        lo, hi = hi, hi * 4
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if excess(mid) < 0:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2

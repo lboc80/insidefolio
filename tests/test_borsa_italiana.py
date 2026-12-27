@@ -207,7 +207,7 @@ def test_a_listed_floater_is_included_at_todays_rate() -> None:
 def test_a_listed_floater_moves_with_rates_for_one_coupon_period_only() -> None:
     terms = ListedBond(date(2032, 4, 15), 3.955, 2, variable=True)
     done, _, _ = infer(terms, "BTP CCT AP32")
-    [held] = _reconcile_bonds(done, {ISIN: 8000.0}, TODAY, 0.05)
+    [held] = _reconcile_bonds(done, {ISIN: 8000.0}, TODAY, 0.05, 0.035, Diagnostics())
     assert held.modified_duration == 0.5  # not the five years to a fixed bond's maturity
 
 

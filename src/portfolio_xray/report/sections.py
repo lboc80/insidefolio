@@ -219,7 +219,7 @@ def black_litterman(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> S
                 b.config.name,
                 b.config.maturity.isoformat(),
                 f"{b.market_value:,.0f}",
-                _pct(b.ytm, 2),
+                _pct(b.ytm, 2) or t("common.na"),
                 _num(b.modified_duration),
                 _pct(b.vol, 1),
             ]
