@@ -113,7 +113,7 @@ def overlap_summary(rows: pd.DataFrame, stocks: Collection[str] = ()) -> Overlap
     """How much of the equity comes from more than one fund (``None`` when
     there is nothing itemised).
 
-    The positions in ``stocks`` are single shares, not funds: they count in the
+    The positions in ``stocks`` are single stocks, not funds: they count in the
     equity and in the companies, but a company is "in more than one fund" only
     through the funds.
     """

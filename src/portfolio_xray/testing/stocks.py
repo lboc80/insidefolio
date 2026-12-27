@@ -1,4 +1,4 @@
-"""Single shares for the tests: prices, exchange rates, OpenFIGI listings and
+"""Single stocks for the tests: prices, exchange rates, OpenFIGI listings and
 the company profile Yahoo gives (``yfinance.Ticker(...).info``).
 
 The companies are real (the look-through keys on their names and ISINs, and
@@ -70,7 +70,7 @@ STOCKS: dict[str, Stock] = {
         "AAPL",
         "USD",
         210.0,
-        # Milan first, as OpenFIGI may list it: the share must still go to the US
+        # Milan first, as OpenFIGI may list it: the stock must still go to the US
         _figi("APPLE INC", ("IM", "1AAPL"), ("GY", "APC"), ("US", "AAPL"), ("UW", "AAPL")),
         {
             "longName": "Apple Inc.",

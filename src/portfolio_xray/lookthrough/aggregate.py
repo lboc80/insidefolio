@@ -182,7 +182,7 @@ class CoverageSummary:
     covered_value: float
     """Part of it that is itemised per holding (EUR)."""
     approximate: bool
-    """Any fund not covered by a manual file (a single share is exact), or
+    """Any fund not covered by a manual file (a single stock is exact), or
     less than fully covered."""
     proxy_funds: tuple[str, ...]
     """Funds read from a substitute on a different index (note ``proxy``)."""
@@ -196,7 +196,7 @@ def coverage_summary(coverage: pd.DataFrame) -> CoverageSummary:
     """Summarise :func:`build_lookthrough`'s coverage table."""
     equity = float(coverage["value"].sum())
     covered = float((coverage["value"] * coverage["covered"]).sum())
-    exact = coverage["note"].isin(("manual", "single share"))
+    exact = coverage["note"].isin(("manual", "single stock"))
     approximate = bool((~exact).any() or covered < equity - 0.01)
     proxies = coverage.loc[coverage["note"].str.contains("proxy", na=False), "fund"]
     return CoverageSummary(equity, covered, approximate, tuple(_bare(t) for t in proxies))
@@ -210,7 +210,7 @@ def _company_names(
     shortest, then the one met first. An all-capitals name is title-cased.
 
     ``official`` marks the rows whose name is the company's own (a single
-    share's): their spelling wins over the funds' ones.
+    stock's): their spelling wins over the funds' ones.
     """
     cleaned = names.astype(str).str.replace(_CLASS_SUFFIX, "", regex=True).str.strip()
     pairs = pd.DataFrame({"key": keys.to_numpy(), "name": cleaned.to_numpy()})
@@ -244,7 +244,7 @@ def _modes(keys: pd.Series, values: pd.Series) -> pd.Series:
 def by_company(rows: pd.DataFrame, stocks: Collection[str] = ()) -> pd.DataFrame:
     """Itemised holdings grouped by company key, largest first.
 
-    Columns :data:`COMPANY_COLUMNS`: display name (a single share's official
+    Columns :data:`COMPANY_COLUMNS`: display name (a single stock's official
     one when ``stocks`` holds it), most frequent country and sector, total
     value (EUR) and the positions that hold it (bare tickers, sorted,
     comma-separated).
@@ -277,7 +277,7 @@ def by_company(rows: pd.DataFrame, stocks: Collection[str] = ()) -> pd.DataFrame
 
 
 def held_directly_and_in_funds(rows: pd.DataFrame, stocks: Collection[str]) -> pd.DataFrame:
-    """The companies held both as a single share (a position among ``stocks``)
+    """The companies held both as a single stock (a position among ``stocks``)
     and inside funds, largest in total first.
 
     Columns :data:`DIRECT_COLUMNS`: display name, EUR held directly, EUR held

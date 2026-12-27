@@ -1,6 +1,6 @@
-"""A single share, looked through: one company, all of it.
+"""A single stock, looked through: one company, all of it.
 
-A share holds only itself, so its look-through is one row: the company's
+A stock holds only itself, so its look-through is one row: the company's
 official name, its ISIN, country and sector, weight 100, not residual. The
 name, country and sector come from the company profile Yahoo gives
 (``yfinance.Ticker(...).info``), remembered in a JSON file for
@@ -37,8 +37,8 @@ __all__ = [
     "yahoo_profile",
 ]
 
-STOCK_NOTE = "single share"
-"""The coverage note of a share: exact by construction, like a manual file."""
+STOCK_NOTE = "single stock"
+"""The coverage note of a stock: exact by construction, like a manual file."""
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ class CachedProfiles:
         self._entries: dict[str, dict[str, object]] | None = None
 
     def __call__(self, isin: str, tickers: Sequence[str]) -> StockProfile | None:
-        """The profile of the share ``isin``, asked of its ``tickers`` in turn
+        """The profile of the stock ``isin``, asked of its ``tickers`` in turn
         until one has a country and a sector."""
         if self._entries is None:
             self._entries = read_entries(self.path)
@@ -147,7 +147,7 @@ def stock_holdings(
     profile: StockProfile | None,
     diagnostics: Diagnostics | None = None,
 ) -> FundHoldings:
-    """The look-through of a share: one row, itself, 100 %.
+    """The look-through of a stock: one row, itself, 100 %.
 
     ``name`` (the name in the portfolio file) stands in for the official one
     when the profile has none. A missing country is estimated from the ISIN

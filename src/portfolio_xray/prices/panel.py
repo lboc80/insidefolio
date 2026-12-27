@@ -82,7 +82,7 @@ class SeriesFetcher:
         self.justetf = justetf
         self.cache = SeriesCache() if cache is None else cache
         self.isin_by_ticker = dict(isin_by_ticker) if isin_by_ticker is not None else {}
-        #: Tickers never asked to justETF (single shares: it lists funds).
+        #: Tickers never asked to justETF (single stocks: it lists funds).
         self.yahoo_only = frozenset(yahoo_only)
         self.spike_threshold = spike_threshold
         self.diagnostics = Diagnostics() if diagnostics is None else diagnostics

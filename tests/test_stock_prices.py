@@ -1,4 +1,4 @@
-"""Prices of single shares: every currency to euro, day by day, and the
+"""Prices of single stocks: every currency to euro, day by day, and the
 mark-to-market of a line quoted in another currency."""
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def test_a_euro_series_needs_no_rate() -> None:
     assert cross_to_eur(PRICES, "ENI.MI", "EUR", None) is PRICES
 
 
-def test_adding_the_shares_twice_keeps_the_first_series() -> None:
+def test_adding_the_stocks_twice_keeps_the_first_series() -> None:
     from portfolio_xray.testing.scenario import reference_scenario
     from portfolio_xray.testing.stocks import add_stocks
 

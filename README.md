@@ -134,20 +134,20 @@ coupon period; other floating-rate bonds and perpetual ones are left out. A
 
 ### What it can analyse
 
-It is built for **ETFs, single shares and bonds**. Prices come from justETF and
+It is built for **ETFs, single stocks and bonds**. Prices come from justETF and
 Yahoo Finance, which cover what trades on an exchange.
 
-**Single shares** need nothing but their ISIN in the portfolio file (or a row on
-the web page): OpenFIGI says the ISIN is a share (common, preferred, ADR or
-REIT), and the share is priced on its home exchange (an Italian share in Milan,
+**Single stocks** need nothing but their ISIN in the portfolio file (or a row on
+the web page): OpenFIGI says the ISIN is a stock (common, preferred, ADR or
+REIT), and the stock is priced on its home exchange (an Italian stock in Milan,
 a Spanish one in Madrid, a US one in New York), else on a US exchange, else on
-the first listing with prices. In the look-through a share is one company: its
+the first listing with prices. In the look-through a stock is one company: its
 official name, country and sector come from Yahoo (when Yahoo does not give
 them, the country comes from the ISIN and the report says it is an estimate),
 it is added to the same company inside your ETFs, and its currency exposure is
-that of its country. Shares are left out of the overlap between funds; the
+that of its country. Stocks are left out of the overlap between funds; the
 report lists instead the companies you hold both directly and through funds.
-For now a share uses the same baseline expected return as an ETF (see
+For now a stock uses the same baseline expected return as an ETF (see
 [docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md),
 section 2). An `instruments:` entry of your own always wins over what is
 inferred.
@@ -288,7 +288,7 @@ internet. After changing a template, rebuild it with Node 20 or later:
 - Funds with a short history are extended with a long-history proxy index
   that you can name in the configuration.
 - Overlap between funds is measured company by company, as the smaller of the
-  two amounts held, so that it can be read as euro in common. A single share
+  two amounts held, so that it can be read as euro in common. A single stock
   is looked through as itself, one company at 100 %.
 
 The choices and their caveats are described in [docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md).

@@ -6,7 +6,7 @@ here, and every bond a :class:`BondConfig`, so ``analyze portfolio.csv`` runs wi
 
 * ``ticker``: the configured one, else the OpenFIGI listing (a position that
   cannot be priced is left out, with a warning);
-* ``security_type``: what OpenFIGI says the instrument is. A single share
+* ``security_type``: what OpenFIGI says the instrument is. A single stock
   (common, preferred, ADR, REIT) also gets its other listings as
   ``ticker_alternatives`` and none of the fund traits below: no fund facts,
   no proxy, not cash-like;
@@ -230,7 +230,7 @@ def complete_config(
             instruments[p.isin] = current.model_copy(update={"bounds": bounds})
             traits = []
             if current.is_stock:
-                traits.append("single share")
+                traits.append("single stock")
             if current.cash_like:
                 traits.append(
                     "cash-like by fund facts" if p.isin in cash_by_facts else "cash-like by name"

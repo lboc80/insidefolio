@@ -232,12 +232,12 @@ class LookthroughSection:
     companies: pd.DataFrame
     concentration: Concentration
     pairs: pd.DataFrame
-    """Pairs of funds with companies in common (single shares are not funds)."""
+    """Pairs of funds with companies in common (single stocks are not funds)."""
     venn: pd.DataFrame
     overlap: OverlapSummary | None
-    """Companies held through more than one position, single shares included."""
+    """Companies held through more than one position, single stocks included."""
     direct: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(DIRECT_COLUMNS)))
-    """Companies held both as a single share and inside funds (see
+    """Companies held both as a single stock and inside funds (see
     :func:`~portfolio_xray.lookthrough.aggregate.held_directly_and_in_funds`)."""
 
 
@@ -285,7 +285,7 @@ class PortfolioAnalysis:
     """Value of the positions that could not be analysed; ``total_value`` and
     every figure are about the rest."""
     stocks: frozenset[str] = frozenset()
-    """The tickers among ``tickers`` that are single shares, not funds."""
+    """The tickers among ``tickers`` that are single stocks, not funds."""
 
     @property
     def funds(self) -> list[str]:
@@ -646,7 +646,7 @@ def fetch_fund_holdings(
 ) -> list[FundInput]:
     """The holdings of every looked-through fund (empty when the look-through
     is disabled). Shared by the currency exposure and :func:`run_lookthrough`
-    so nothing is downloaded twice. A single share is looked through as
+    so nothing is downloaded twice. A single stock is looked through as
     itself, from its company profile (``profiles``, by default Yahoo's,
     cached next to the holdings; see :mod:`portfolio_xray.lookthrough.stocks`)."""
     cfg = config.model.lookthrough
@@ -659,7 +659,7 @@ def fetch_fund_holdings(
         isin = isin_by_ticker.get(ticker, ticker)
         instrument = config.instruments.get(isin)
         if instrument is not None and instrument.is_stock and not instrument.holdings_sources:
-            # a share holds itself (a holdings file the user configured still wins)
+            # a stock holds itself (a holdings file the user configured still wins)
             listings = [ticker, *instrument.ticker_alternatives]
             profile = profiles(isin, listings)
             name = instrument.label or ticker
@@ -740,7 +740,7 @@ def run_lookthrough(
         )
         return None
 
-    # a share is not a fund: it has no overlap with the funds, only companies in common
+    # a stock is not a fund: it has no overlap with the funds, only companies in common
     stocks = {t for t in values if _is_stock(config, isin_by_ticker, t)}
     companies = by_company(rows, stocks)
     concentration = concentration_metrics(
@@ -1016,7 +1016,7 @@ def _currency_map(
 ) -> dict[str, dict[str, float]]:
     """Currency exposure per ticker.
 
-    In this order: the configured ``currency_exposure``; for a single share,
+    In this order: the configured ``currency_exposure``; for a single stock,
     the currency of the company's country; the currency the
     fund describes itself in (:func:`~portfolio_xray.instruments.currency.
     fund_currency`: a hedge in its name, the currency of a bond or
@@ -1144,7 +1144,7 @@ def _build_sources(
         if config.instruments[isin_by_ticker[t]].ticker_alternatives
     }
     yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives)
-    # justETF lists funds: a single share is priced on Yahoo only
+    # justETF lists funds: a single stock is priced on Yahoo only
     stocks = {
         t
         for t, isin in isin_by_ticker.items()

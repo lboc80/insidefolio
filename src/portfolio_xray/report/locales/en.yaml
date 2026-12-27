@@ -83,7 +83,7 @@ rules:
     real.
   enb_ok: "Effective number of bets {enb}/{n}: risk diversification is reasonably real."
   bonds_contain_vol: >-
-    Fixed income holds total volatility down to {total} (funds and shares alone:
+    Fixed income holds total volatility down to {total} (funds and stocks alone:
     {sleeve}): a concrete diversifying effect.
   risk_amplifiers: >-
     Positions that amplify risk (risk share / capital share >= {ratio}):
@@ -112,11 +112,11 @@ rules:
   us_holdings_high: "US geographic concentration in the holdings: {us} of the equity look-through."
   usd_contained: "USD exposure is contained ({usd}): the non-USD satellites balance the global core."
   drawdown_severe: >-
-    Severe historical max drawdown of the funds and shares (money market included):
+    Severe historical max drawdown of the funds and stocks (money market included):
     {dd} (from {start} to {end}). {window} Tolerance to losses is to be
     checked.
   drawdown_note: >-
-    Historical max drawdown of the funds and shares from {start} to {end}: {dd}.
+    Historical max drawdown of the funds and stocks from {start} to {end}: {dd}.
     {window} The worst scenario is shown separately: {worst}.
   window_covers_2008: The window includes the 2008 crisis.
   window_misses_2008: The window does not include the 2008 crisis, so a deeper fall is possible.
@@ -126,7 +126,7 @@ rules:
     parametric: hypothetical
   mean_historical: "Average loss across the real historical scenarios: {pct}."
   stress_incomplete: "Incomplete stress test: {items}. When too much data is missing the loss is n/a, otherwise it is underestimated."
-  stress_missing: "{name} has no data for {share} of the funds and shares"
+  stress_missing: "{name} has no data for {share} of the funds and stocks"
   mc_projection: >-
     {years}-year projection (multivariate Monte Carlo): median CAGR {cagr};
     P5-P95 band EUR {p5} -> EUR {p95}.
@@ -156,7 +156,7 @@ document:
   as_of: "Generated on {date}"
   value: "Portfolio: EUR {value}"
   positions: "{funds} funds, {bonds} individual bonds"
-  positions_with_stocks: "{funds} funds, {stocks} single shares, {bonds} individual bonds"
+  positions_with_stocks: "{funds} funds, {stocks} single stocks, {bonds} individual bonds"
   left_out: "Not analysed: EUR {value} ({share} of the portfolio). The value above and every figure here are about the rest."
 
 common:
@@ -226,7 +226,7 @@ web:
   config_hint: "Without it, tickers, limits and currencies are inferred from the portfolio."
   upload_title: "Upload a file"
   manual_title: "Or enter the positions by hand"
-  manual_intro: "One row per fund, share or bond. The value is worked out from market prices. For a bond, the quantity is the nominal amount and the average cost is a price per 100."
+  manual_intro: "One row per fund, stock or bond. The value is worked out from market prices. For a bond, the quantity is the nominal amount and the average cost is a price per 100."
   isin: "ISIN"
   name: "Name (optional)"
   quantity: "Quantity"
@@ -275,15 +275,15 @@ sections:
   black_litterman:
     title: Black-Litterman
     split: >-
-      Funds, shares and bonds come to EUR {total}: funds and shares are EUR {funds} ({funds_share})
-      and bonds EUR {bonds} ({bonds_share}). The weights below cover the funds and shares only; the
+      Funds, stocks and bonds come to EUR {total}: funds and stocks are EUR {funds} ({funds_share})
+      and bonds EUR {bonds} ({bonds_share}). The weights below cover the funds and stocks only; the
       bonds are listed under Fixed income.
     summary: optimal weights (MV vs BL) and fixed income
     allocation_title: "Allocation: current vs optimised"
     mean_variance: Mean-Variance
     black_litterman: Black-Litterman
     net_of_tax: Mean-Variance net of tax
-    performance_title: Expected performance (funds and shares blended with fixed income)
+    performance_title: Expected performance (funds and stocks blended with fixed income)
     tax_note: >-
       Tax due on the implied sales: EUR {tax}; {turnover} of the sleeve moves.
       Return and Sharpe are gross, the cost is in the objective.
@@ -327,15 +327,15 @@ sections:
     risk: "% risk"
     ratio: Risk / capital
     totals: >-
-      Volatility of the funds and shares {vol}; effective number of bets {enb}/{n};
+      Volatility of the funds and stocks {vol}; effective number of bets {enb}/{n};
       diversification ratio {ratio}; with fixed income {total}.
     drawdown_title: Drawdown (buy and hold)
     max_dd: Max drawdown
     current_dd: Current drawdown
     total_return: Total return
     recovery: Recovery factor
-    portfolio: Funds and shares
-    rolling_title: Rolling windows of the funds and shares
+    portfolio: Funds and stocks
+    rolling_title: Rolling windows of the funds and stocks
     window: Window
     months: "{m} months"
     return_last: Return (last)
@@ -354,8 +354,8 @@ sections:
     after: Value after (EUR)
     replay_title: Returns of the positions in the historical scenarios
     replay_note: n/a = the position has no data in that window.
-    uncovered: "{name}: no data for {share} of the funds and shares ({tickers}): losses are underestimated."
-    uncovered_unknown: "{name}: no data for {share} of the funds and shares ({tickers}): too little data to estimate the loss, which stays n/a."
+    uncovered: "{name}: no data for {share} of the funds and stocks ({tickers}): losses are underestimated."
+    uncovered_unknown: "{name}: no data for {share} of the funds and stocks ({tickers}): too little data to estimate the loss, which stays n/a."
     betas_title: Market betas used by the hypothetical scenarios
     beta: Beta
   monte_carlo:
@@ -442,7 +442,7 @@ sections:
     in_funds_eur: In funds (EUR)
     through: Through
     direct_note: >-
-      The single shares add up with the same company inside the funds: the
+      The single stocks add up with the same company inside the funds: the
       company tables above already count both.
     overlap_heading: Overlaps between funds
     overlap_summary: >-
@@ -475,7 +475,7 @@ sections:
     group_current: "— Current sleeve (Sharpe: MV mu/cov; vol: full common history) —"
     current_sharpe: Sharpe, current sleeve
     total_vol: Total portfolio vol.
-    sleeve_vol: Funds and shares vol.
+    sleeve_vol: Funds and stocks vol.
     group_projection: "— Projection / tail risk —"
     mc_cagr: Median CAGR (MC {years}y)
     mc_cvar5: CVaR 5% (MC, value)

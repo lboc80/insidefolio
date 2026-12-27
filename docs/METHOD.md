@@ -37,9 +37,9 @@ mu = clip(0.60 * CAGR + 0.40 * anchor, 1 %, 10 %) * 0.65
 `mu_discount`). The same estimator feeds the mean-variance optimiser and the
 efficient frontier, so their Sharpe ratios can be compared.
 
-**Single shares** go through the same estimator, with the same anchor as a
-fund: for now a share uses the same baseline expected return as an ETF. Its
-own history weighs 60 %, so a share that rose a lot is still expected to earn
+**Single stocks** go through the same estimator, with the same anchor as a
+fund: for now a stock uses the same baseline expected return as an ETF. Its
+own history weighs 60 %, so a stock that rose a lot is still expected to earn
 more than one that fell, but nothing in the estimate reflects that one company
 is riskier to forecast than an index of hundreds.
 
@@ -168,7 +168,7 @@ country and sector. A fund whose holdings are missing is **never**
 redistributed over the other funds: it appears as an explicit "data not
 available" row and lowers the coverage figure, which the report states.
 Bond, commodity and other non-equity funds are not looked through at all, so
-"share of the equity" is about equity funds and shares only. The asset class
+"share of the equity" is about equity funds and stocks only. The asset class
 comes from the fund facts; for a fund you configure yourself, set
 `asset_class`.
 
@@ -178,7 +178,7 @@ A legal form written with dots counts as the same one without them ("Eni
 S.p.A." and "ENI SPA" are Eni), while initials inside a name are kept, so two
 different companies are not merged.
 
-**Single shares.** A position that OpenFIGI calls a share (common, preferred,
+**Single stocks.** A position that OpenFIGI calls a stock (common, preferred,
 ADR, REIT) is not a fund and has no holdings to fetch: it is looked through as
 one row, itself, at 100 % and fully itemised, with its official name, ISIN,
 country and sector. Country and sector come from Yahoo's company profile,
@@ -186,19 +186,19 @@ mapped onto the same country names and GICS sectors as the funds' holdings
 ("Consumer Defensive" is Consumer Staples), and kept on disk in
 `holdings/stocks.json` for `lookthrough.cache_days`; a failed request is not
 kept. When Yahoo gives no country, the ISIN's prefix stands in for it and the
-report warns that it is an estimate (an ISIN says where a share is registered,
+report warns that it is an estimate (an ISIN says where a stock is registered,
 which is usually but not always where the company is); a missing sector stays
-unknown. Either way the share counts as itemised. Because it shares its ISIN or
+unknown. Either way the stock counts as itemised. Because it shares its ISIN or
 its name with the same company inside the funds, the two are added up: Apple
-held directly and through a world ETF is one company in the tables. Shares are
+held directly and through a world ETF is one company in the tables. Stocks are
 not part of the overlap between funds (no pair, matrix or Venn diagram); the
 report lists instead the companies held both directly and through funds, with
 the two amounts.
 
-A share's listing is the one on the home exchange of its ISIN (Milan for an
-Italian share, Madrid for a Spanish one, New York or Nasdaq for a US one), else
+A stock's listing is the one on the home exchange of its ISIN (Milan for an
+Italian stock, Madrid for a Spanish one, New York or Nasdaq for a US one), else
 one on a US exchange, else the first in the usual order of exchanges; the US
-composite quote is not used for a foreign share, as it is an over-the-counter
+composite quote is not used for a foreign stock, as it is an over-the-counter
 line. The other listings are kept as alternatives, tried in turn when the first
 has no prices.
 
@@ -224,8 +224,8 @@ part of a fund is itemised the figure is a lower bound.
 
 The portfolio-level summary counts a company as multiple when more than one
 fund holds it, and measures the "double" money as what exceeds the largest
-single holding of that company. A share held directly does not make its
-company multiple; it counts in the equity the share is measured against.
+single holding of that company. A stock held directly does not make its
+company multiple; it counts in the equity the stock is measured against.
 
 ## 9. Risk, stress and Monte Carlo
 
@@ -308,7 +308,7 @@ Only price series of assets should be converted: a rate or volatility index
 too. None of the defaults is one.
 
 **Currency exposure.** It is the currency of what a fund holds, not the one it
-is quoted in. A single share counts in the currency of its company's country
+is quoted in. A single stock counts in the currency of its company's country
 (Nestlé is francs, Apple dollars, also when bought in Milan), unless you
 configure `currency_exposure`. For each fund, in this order:
 

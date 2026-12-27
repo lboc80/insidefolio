@@ -1,4 +1,4 @@
-"""A single share looked through as itself, and its cached Yahoo profile."""
+"""A single stock looked through as itself, and its cached Yahoo profile."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def test_country_of_isin() -> None:
     assert country_of_isin("XS0000000019") == "n/a"
 
 
-def test_a_share_is_one_row_with_its_profile() -> None:
+def test_a_stock_is_one_row_with_its_profile() -> None:
     d = Diagnostics()
     profile = StockProfile("Apple Inc.", "United States", "Technology")
     held = stock_holdings("AAPL", "US0378331005", "APPLE INC", profile, d)
@@ -46,7 +46,7 @@ def test_a_share_is_one_row_with_its_profile() -> None:
         "weight": 100.0,
         "residual": False,
     }
-    assert held.note == "single share" and held.origin == "stock"
+    assert held.note == "single stock" and held.origin == "stock"
     assert not list(d)
 
 
@@ -141,11 +141,11 @@ def test_companies_held_directly_and_in_funds() -> None:
     assert list(out["direct"]) == [300.0]
     assert list(out["in_funds"]) == [900.0]
     assert list(out["funds"]) == ["CSPX, SWDA"]
-    assert list(out["company"]) == ["Apple Inc."]  # the share's own name
+    assert list(out["company"]) == ["Apple Inc."]  # the stock's own name
     assert held_directly_and_in_funds(rows, set()).empty
     # Eni alone, in no fund: nothing held both ways
     assert held_directly_and_in_funds(rows[rows["fund"] != "AAPL"], {"ENI.MI"}).empty
     companies = by_company(rows, {"AAPL", "ENI.MI"}).set_index("company")
     assert companies.loc["Apple Inc.", "value"] == 1200.0
-    # without the shares the funds' more frequent spelling wins
+    # without the stocks the funds' more frequent spelling wins
     assert "Apple Inc" in set(by_company(rows)["company"])

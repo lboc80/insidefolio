@@ -16,9 +16,9 @@ maturity) is kept in :attr:`IsinResolver.bonds` instead, and cached with the
 tickers.
 
 With the ticker the resolver keeps what OpenFIGI says the instrument is
-(:attr:`IsinResolver.security_types`: a fund, or a single share of one of the
+(:attr:`IsinResolver.security_types`: a fund, or a single stock of one of the
 kinds in :data:`~portfolio_xray.config.models.STOCK_SECURITY_TYPES`) and, for
-a share, its other listings (:attr:`IsinResolver.alternatives`). A share is
+a stock, its other listings (:attr:`IsinResolver.alternatives`). A stock is
 priced on the exchange of its own country when it is listed there, then on a
 US exchange, then in the order of the preferred exchanges; a fund only in that
 order. A cache entry written before the type was kept (a bare ticker) is
@@ -81,7 +81,7 @@ _SECURITY_TYPES: dict[str, SecurityType] = {
     "REIT": "reit",
     "Mutual Fund": "fund",
 }
-#: At most this many other listings are kept for a share.
+#: At most this many other listings are kept for a stock.
 _MAX_ALTERNATIVES = 4
 #: Exchange codes in order of preference when an ISIN is listed on several.
 DEFAULT_PREFERRED_EXCHANGES: tuple[str, ...] = (
@@ -141,7 +141,7 @@ class IsinResolver:
         """ISIN → security type of the ISINs resolved from the cache or
         OpenFIGI (``None`` when OpenFIGI does not say it with certainty)."""
         self.alternatives: dict[str, list[str]] = {}
-        """ISIN → other Yahoo listings of a share, best first."""
+        """ISIN → other Yahoo listings of a stock, best first."""
 
     # ---------------------------------------------------------------- public
     @property
@@ -366,7 +366,7 @@ class IsinResolver:
         return best
 
     def _stock_rank(self, isin: str) -> dict[str, int]:
-        """Exchange preference for a share: its home exchanges, then the US
+        """Exchange preference for a stock: its home exchanges, then the US
         ones, then the preferred exchanges."""
         rank: dict[str, int] = {}
         home = exchanges.HOME_EXCHANGES.get(isin[:2], ())

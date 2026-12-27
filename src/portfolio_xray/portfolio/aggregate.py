@@ -48,7 +48,7 @@ def classify(
 ) -> Portfolio:
     """Assign instrument types from the configuration.
 
-    Funds are ISINs under ``instruments:`` (single shares, by their
+    Funds are ISINs under ``instruments:`` (single stocks, by their
     ``security_type``, are stocks), bonds under ``bonds:``; anything
     else stays ``UNKNOWN`` — an error by default (``portfolio.unknown_isin``),
     or a warning when the configuration says so.

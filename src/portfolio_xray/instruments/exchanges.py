@@ -49,7 +49,7 @@ EXCHANGE_CODE_TO_SUFFIX: dict[str, str] = {
 }
 
 #: Country of an ISIN (its first two letters) → the OpenFIGI codes of the
-#: exchanges of that country, best first. A single share is priced on its home
+#: exchanges of that country, best first. A single stock is priced on its home
 #: exchange when it is listed there.
 HOME_EXCHANGES: dict[str, tuple[str, ...]] = {
     "US": ("US", "UN", "UW", "UA", "UP"),
@@ -71,9 +71,9 @@ HOME_EXCHANGES: dict[str, tuple[str, ...]] = {
     "JP": ("JT",),
 }
 
-#: US exchanges a share of another country may trade on (an ADR, a dual
+#: US exchanges a stock of another country may trade on (an ADR, a dual
 #: listing). The consolidated code ``US`` is not among them: for a foreign
-#: share it names an over-the-counter quote (Eni ``EIPAF``, Nestlé ``NSRGF``).
+#: stock it names an over-the-counter quote (Eni ``EIPAF``, Nestlé ``NSRGF``).
 US_EXCHANGES: tuple[str, ...] = ("UN", "UW", "UA", "UP")
 
 #: Exchanges whose share classes OpenFIGI glues to the symbol (``ERICB``)

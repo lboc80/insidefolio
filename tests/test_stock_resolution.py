@@ -1,4 +1,4 @@
-"""Single shares are recognised from OpenFIGI, priced on their home exchange
+"""Single stocks are recognised from OpenFIGI, priced on their home exchange
 and kept away from the fund-only sources (justETF, etfcompare)."""
 
 from __future__ import annotations
@@ -80,7 +80,7 @@ def test_new_exchanges_do_not_change_the_order_for_funds() -> None:
 
 
 # -------------------------------------------------------------- resolver
-def test_a_share_is_typed_and_priced_on_its_home_exchange(
+def test_a_stock_is_typed_and_priced_on_its_home_exchange(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     resolver = make(stock_listings(), monkeypatch)
@@ -92,7 +92,7 @@ def test_a_share_is_typed_and_priced_on_its_home_exchange(
     assert "AAPL" not in resolver.alternatives[APPLE]
 
 
-def test_a_foreign_share_skips_the_over_the_counter_quote(
+def test_a_foreign_stock_skips_the_over_the_counter_quote(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # not listed at home: a real US exchange beats Xetra, the OTC quote never wins
@@ -255,7 +255,7 @@ def _resolver(listings: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> Isin
     return make(listings, monkeypatch)
 
 
-def test_shares_are_inferred_without_fund_facts_and_classified_as_stocks(
+def test_stocks_are_inferred_without_fund_facts_and_classified(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     fund = [_listing("GY", "WRLD", "WORLD ETF", "Mutual Fund")]
@@ -282,7 +282,7 @@ def test_shares_are_inferred_without_fund_facts_and_classified_as_stocks(
     assert config.instruments[FUND].security_type == "fund"
     assert asked == [FUND]  # etfcompare is asked about the fund only
     notes = [d.message for d in diag if d.code == "instrument_inferred"]
-    assert any(APPLE in m and "single share" in m for m in notes)
+    assert any(APPLE in m and "single stock" in m for m in notes)
 
     typed = classify(portfolio, config)
     kinds = {p.isin: p.instrument_type for p in typed}

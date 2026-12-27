@@ -72,7 +72,7 @@ class FundHoldings:
     as_of: str | None
     note: str
     """The source's ``note`` (``direct``/``proxy``/``partial``), ``manual``
-    for a user file, ``single share`` for a share looked through as itself,
+    for a user file, ``single stock`` for a stock looked through as itself,
     ``N/D`` when missing."""
     origin: Origin
 

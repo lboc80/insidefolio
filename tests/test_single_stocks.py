@@ -1,4 +1,4 @@
-"""Single shares from the portfolio file alone: the whole analysis, on the
+"""Single stocks from the portfolio file alone: the whole analysis, on the
 reference scenario's fakes plus the stocks of :mod:`portfolio_xray.testing.stocks`."""
 
 from __future__ import annotations
@@ -123,7 +123,7 @@ def mixed_portfolio(tmp_path: Path, scenario: ReferenceScenario) -> Path:
     return write_portfolio(tmp_path / "mixed.json", funds + stocks)
 
 
-def test_shares_are_typed_and_never_asked_to_fund_sources(
+def test_stocks_are_typed_and_never_asked_to_fund_sources(
     scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
 ) -> None:
     result = analyse(scenario, mixed_portfolio(tmp_path, scenario))
@@ -137,7 +137,7 @@ def test_shares_are_typed_and_never_asked_to_fund_sources(
     assert WORLD in asked
 
 
-def test_shares_are_priced_on_their_home_exchange_and_converted_to_euro(
+def test_stocks_are_priced_on_their_home_exchange_and_converted_to_euro(
     scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
 ) -> None:
     result = analyse(scenario, mixed_portfolio(tmp_path, scenario))
@@ -170,7 +170,7 @@ def test_a_mixed_portfolio_without_yaml_is_looked_through(
     coverage = lt.coverage.set_index("fund")
     for stock in STOCKS.values():
         assert coverage.loc[stock.ticker, "covered"] == 1.0
-        assert coverage.loc[stock.ticker, "note"] == "single share"
+        assert coverage.loc[stock.ticker, "note"] == "single stock"
         own = lt.rows[lt.rows["fund"] == stock.ticker]
         assert len(own) == 1 and own["weight"].iloc[0] == 100.0
         assert own["isin"].iloc[0] == stock.isin and not own["residual"].iloc[0]
@@ -178,7 +178,7 @@ def test_a_mixed_portfolio_without_yaml_is_looked_through(
     assert (eni["name"], eni["country"], eni["sector"]) == ("Eni S.p.A.", "Italy", "Energy")
     nestle = lt.rows[lt.rows["fund"] == "NESN.SW"].iloc[0]
     assert nestle["sector"] == "Consumer Staples"  # Yahoo's "Consumer Defensive"
-    # shares are not funds: no pair, matrix or Venn with them
+    # stocks are not funds: no pair, matrix or Venn with them
     paired = set(lt.pairs["fund_a"]) | set(lt.pairs["fund_b"])
     assert not paired & {s.ticker for s in STOCKS.values()}
     assert (tmp_path / "holdings" / "stocks.json").is_file()
@@ -200,15 +200,15 @@ def test_apple_held_directly_and_in_a_fund_is_one_company(
     direct = lt.direct.set_index("company")
     assert direct.loc[row["company"], "direct"] == pytest.approx(direct_value)
     assert direct.loc[row["company"], "in_funds"] == pytest.approx(row["value"] - direct_value)
-    # a direct share is not a fund: Apple is not "in more than one fund" for it
+    # a direct stock is not a fund: Apple is not "in more than one fund" for it
     assert lt.overlap is not None
     funds_only = overlap_summary(lt.rows[~lt.rows["fund"].isin(result.stocks)])
     assert funds_only is not None and lt.overlap.n_multi == funds_only.n_multi
     itemised = lt.rows[~lt.rows["residual"]]
-    assert lt.overlap.base == pytest.approx(float(itemised["value_eur"].sum()))  # shares included
+    assert lt.overlap.base == pytest.approx(float(itemised["value_eur"].sum()))  # stocks included
 
 
-def test_a_portfolio_of_shares_only(
+def test_a_portfolio_of_stocks_only(
     scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
 ) -> None:
     result = analyse(scenario, _stocks_only(tmp_path, scenario))
@@ -295,12 +295,12 @@ def _markdown(result: PortfolioAnalysis, tmp_path: Path, language: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def test_the_report_counts_shares_apart_and_never_calls_them_funds(
+def test_the_report_counts_stocks_apart_and_never_calls_them_funds(
     scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
 ) -> None:
     result = analyse(scenario, mixed_portfolio(tmp_path, scenario))
     en = _markdown(result, tmp_path, "en")
-    assert "2 funds, 6 single shares, 0 individual bonds" in en
+    assert "2 funds, 6 single stocks, 0 individual bonds" in en
     assert "Companies held directly and through funds" in en
     assert "ETF sleeve" not in en and "fund sleeve" not in en
     it = _markdown(result, tmp_path, "it")
@@ -321,7 +321,7 @@ def test_an_etf_only_report_keeps_its_count() -> None:
 
 
 # ----------------------------------------------------------------- the web page
-def test_a_share_typed_into_the_web_page_is_analysed(
+def test_a_stock_typed_into_the_web_page_is_analysed(
     scenario: ReferenceScenario, openfigi: FakeOpenFigi, tmp_path: Path
 ) -> None:
     apple = STOCKS["apple"]

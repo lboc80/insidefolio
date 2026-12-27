@@ -63,7 +63,7 @@ def select_sections(requested: Sequence[str] | None) -> list[str]:
 
 
 def _positions(analysis: PortfolioAnalysis, t: Translator) -> str:
-    """How many funds, single shares and bonds the analysis holds."""
+    """How many funds, single stocks and bonds the analysis holds."""
     funds, bonds = len(analysis.funds), len(analysis.bond_values)
     if not analysis.stocks:
         return t("document.positions", funds=funds, bonds=bonds)

@@ -349,7 +349,7 @@ def _render(console: Console, a: PortfolioAnalysis) -> None:
     console.print(
         Panel.fit(
             f"[bold]{a.total_value:,.2f}[/] EUR  •  {len(a.funds)} funds"
-            + (f"  •  {len(a.stocks)} shares" if a.stocks else "")
+            + (f"  •  {len(a.stocks)} stocks" if a.stocks else "")
             + f"  •  {len(a.bonds)} bonds  •  as of {a.as_of}",
             title="Portfolio",
         )
