@@ -213,6 +213,11 @@ composite quote is not used for a foreign stock, as it is an over-the-counter
 line. The other listings are kept as alternatives, tried in turn when the first
 has no prices.
 
+A fund's daily prices lose any jump beyond a threshold that reverts within five
+days, as that is bad data in a fund. A stock's prices keep theirs, because a
+crash day that rebounds can be real. Only a stretch quoted a hundred times off
+(pounds for pence) is put back on the scale of the rest of its history.
+
 **Overlap** between two funds answers "how much of these two is the same
 thing, in euro". For every company held by both, the common part is the
 **smaller** of the two amounts invested; summed over all companies it is the

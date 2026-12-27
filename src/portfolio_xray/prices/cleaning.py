@@ -1,6 +1,6 @@
 """Bad-data filters applied to close-price series.
 
-Two legacy heuristics, ported unchanged:
+Three filters. Two legacy heuristics, ported unchanged:
 
 * :func:`remove_transient_spikes`: a jump
   beyond a threshold that reverts to the starting level within a few days is a
@@ -13,7 +13,12 @@ Two legacy heuristics, ported unchanged:
   a new listing quoted in USD for a few weeks and then in EUR); the proxy
   return is used on those days.
 
-Both are pure: they take series and return series, never download, and record
+and one for single stocks, whose big days are real and must stay:
+
+* :func:`fix_scale_errors`: a stretch quoted a hundred times too high or too
+  low (pounds for pence) is put back on the scale of most of the history.
+
+All are pure: they take series and return series, never download, and record
 what they changed in a :class:`~portfolio_xray.diagnostics.Diagnostics`.
 """
 
@@ -25,7 +30,60 @@ import pandas as pd
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.prices.base import Interval
 
-__all__ = ["fix_level_shifts_against_proxy", "remove_transient_spikes"]
+__all__ = ["fix_level_shifts_against_proxy", "fix_scale_errors", "remove_transient_spikes"]
+
+SCALE_FACTOR = 100.0
+"""The scale error repaired on stocks: a price quoted in the main unit instead
+of the subunit (pounds for pence), or the other way round."""
+SCALE_BAND = 3.0
+"""A one-day ratio within this factor of ``SCALE_FACTOR`` (33x to 300x) is a
+scale error: no listed stock moves that much in a day."""
+
+
+def fix_scale_errors(
+    series: pd.Series,
+    label: str = "",
+    factor: float = SCALE_FACTOR,
+    band: float = SCALE_BAND,
+    diagnostics: Diagnostics | None = None,
+) -> pd.Series:
+    """Rescale the stretches of ``series`` quoted ``factor`` times off.
+
+    Each one-day ratio close to ``factor`` (or ``1 / factor``) moves the series
+    one scale up (or down). The scale held by the most observations is taken
+    as right and every other stretch is multiplied back to it, so a few days
+    in pounds inside a history in pence are repaired, and so is a first stretch
+    in pounds before the listing settled on pence. Any other move, however
+    large and whatever happens next, is left alone.
+
+    Returns the input object itself when nothing is repaired; otherwise a new
+    series with the same index and name, and a ``scale_errors_fixed`` info
+    diagnostic.
+    """
+    v = series.astype(float).to_numpy()
+    if len(v) < 2:
+        return series
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = np.log(v[1:] / v[:-1])
+    near = np.abs(np.abs(r) - np.log(factor)) < np.log(band)
+    if not near.any():
+        return series
+    steps = np.where(near, np.sign(r), 0.0)
+    level = np.concatenate([[0.0], np.cumsum(steps)])
+    values, counts = np.unique(level, return_counts=True)
+    right = values[np.argmax(counts)]
+    off = level != right
+    fixed = v * factor ** (right - level)
+    count = int(off.sum())
+    if diagnostics is not None:
+        diagnostics.info(
+            "scale_errors_fixed",
+            f"{label}: {count} prices quoted {factor:.0f} times off rescaled",
+            label=label,
+            count=count,
+            factor=factor,
+        )
+    return pd.Series(fixed, index=series.index, name=series.name)
 
 
 def remove_transient_spikes(

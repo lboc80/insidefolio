@@ -1222,6 +1222,7 @@ def _build_sources(
         justetf=justetf,
         isin_by_ticker=isin_by_ticker,
         yahoo_only=stocks,
+        stocks=stocks,
         spike_threshold=config.model.spike_threshold,
         diagnostics=diagnostics,
         to_eur=eur_converter(

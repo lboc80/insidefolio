@@ -21,7 +21,7 @@ import pandas as pd
 from portfolio_xray.diagnostics import Diagnostics
 from portfolio_xray.prices.base import Interval, Period, PriceProvider, PriceSeries
 from portfolio_xray.prices.cache import SeriesCache
-from portfolio_xray.prices.cleaning import remove_transient_spikes
+from portfolio_xray.prices.cleaning import fix_scale_errors, remove_transient_spikes
 from portfolio_xray.prices.splice import build_extended_panel
 
 ToEur = Callable[[PriceSeries, Interval], pd.Series]
@@ -69,7 +69,9 @@ class SeriesFetcher:
          ``isin_by_ticker``).
        - For ``"yahoo"``: fetches via :class:`~portfolio_xray.prices.yahoo.YahooProvider`
          (with alternative listings if the primary symbol is empty) and cleans
-         transient spikes if ``interval == "1d"`` and a dot is present in the symbol.
+         transient spikes if ``interval == "1d"`` and a dot is present in the
+         symbol. A single stock (``stocks``) keeps its spikes, which can be real
+         (a crash day that rebounds): only its scale errors are repaired.
     3. Memoises results and failures in cache.
     4. Records provenance in :attr:`price_source_by_ticker` and
        :attr:`yahoo_symbol_used`.
@@ -87,6 +89,7 @@ class SeriesFetcher:
         cache: SeriesCache | None = None,
         isin_by_ticker: Mapping[str, str] | None = None,
         yahoo_only: Collection[str] = (),
+        stocks: Collection[str] = (),
         spike_threshold: float | None = 0.08,
         diagnostics: Diagnostics | None = None,
         to_eur: ToEur | None = None,
@@ -100,6 +103,8 @@ class SeriesFetcher:
         self.isin_by_ticker = dict(isin_by_ticker) if isin_by_ticker is not None else {}
         #: Tickers never asked to justETF (single stocks: it lists funds).
         self.yahoo_only = frozenset(yahoo_only)
+        #: Single stocks: never cleaned of spikes, only of scale errors.
+        self.stocks = frozenset(stocks)
         self.spike_threshold = spike_threshold
         self.diagnostics = Diagnostics() if diagnostics is None else diagnostics
         #: Requested ticker -> provenance label, e.g. "justETF" or "Yahoo (SWDA.MI)"
@@ -147,7 +152,9 @@ class SeriesFetcher:
                         self.yahoo_symbol_used[symbol] = ps.resolved_symbol
 
                     series = ps.series
-                    if interval == "1d" and "." in used and self.spike_threshold is not None:
+                    if symbol in self.stocks:
+                        series = fix_scale_errors(series, label=used, diagnostics=self.diagnostics)
+                    elif interval == "1d" and "." in used and self.spike_threshold is not None:
                         series = remove_transient_spikes(
                             series,
                             label=used,
