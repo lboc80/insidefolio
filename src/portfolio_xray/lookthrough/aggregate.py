@@ -11,7 +11,7 @@ show up as an explicit "data not available" row.
 from __future__ import annotations
 
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -23,6 +23,7 @@ from portfolio_xray.lookthrough.normalize import UNKNOWN, company_key, reclassif
 __all__ = [
     "COMPANY_COLUMNS",
     "COVERAGE_COLUMNS",
+    "DIRECT_COLUMNS",
     "ROW_COLUMNS",
     "Concentration",
     "CoverageSummary",
@@ -33,6 +34,7 @@ __all__ = [
     "by_sector",
     "concentration_metrics",
     "coverage_summary",
+    "held_directly_and_in_funds",
     "match_group",
     "to_export_frame",
 ]
@@ -50,6 +52,7 @@ ROW_COLUMNS = (
 )
 COVERAGE_COLUMNS = ("fund", "value", "source", "as_of", "count", "covered", "note", "origin")
 COMPANY_COLUMNS = ("company", "country", "sector", "value", "funds")
+DIRECT_COLUMNS = ("company", "direct", "in_funds", "funds")
 
 _CLASS_SUFFIX = re.compile(r"(?i)[\s,]+(class|cl\.?|series)\s+[a-z]\.?$")
 _ISIN = r"[A-Z]{2}[A-Z0-9]{9}[0-9]"
@@ -179,7 +182,8 @@ class CoverageSummary:
     covered_value: float
     """Part of it that is itemised per holding (EUR)."""
     approximate: bool
-    """Any fund not covered by a manual file, or less than fully covered."""
+    """Any fund not covered by a manual file (a single share is exact), or
+    less than fully covered."""
     proxy_funds: tuple[str, ...]
     """Funds read from a substitute on a different index (note ``proxy``)."""
 
@@ -192,7 +196,8 @@ def coverage_summary(coverage: pd.DataFrame) -> CoverageSummary:
     """Summarise :func:`build_lookthrough`'s coverage table."""
     equity = float(coverage["value"].sum())
     covered = float((coverage["value"] * coverage["covered"]).sum())
-    approximate = bool((coverage["note"] != "manual").any() or covered < equity - 0.01)
+    exact = coverage["note"].isin(("manual", "single share"))
+    approximate = bool((~exact).any() or covered < equity - 0.01)
     proxies = coverage.loc[coverage["note"].str.contains("proxy", na=False), "fund"]
     return CoverageSummary(equity, covered, approximate, tuple(_bare(t) for t in proxies))
 
@@ -260,6 +265,44 @@ def by_company(rows: pd.DataFrame) -> pd.DataFrame:
     grouped[["country", "sector"]] = grouped[["country", "sector"]].fillna(UNKNOWN)
     out = grouped.reset_index(drop=True)
     return out.sort_values("value", ascending=False, kind="stable").reset_index(drop=True)
+
+
+def held_directly_and_in_funds(rows: pd.DataFrame, stocks: Collection[str]) -> pd.DataFrame:
+    """The companies held both as a single share (a position among ``stocks``)
+    and inside funds, largest in total first.
+
+    Columns :data:`DIRECT_COLUMNS`: display name, EUR held directly, EUR held
+    through funds and those funds (bare tickers, sorted, comma-separated).
+    """
+    detail = rows[~rows["residual"]]
+    direct = detail["fund"].isin(stocks)
+    if not direct.any() or direct.all():
+        return pd.DataFrame(columns=list(DIRECT_COLUMNS))
+    keys = detail["key"]
+    own = detail[direct].groupby("key")["value_eur"].sum()
+    inside = detail[~direct].groupby("key")["value_eur"].sum()
+    both = own.index.intersection(inside.index)
+    if not len(both):
+        return pd.DataFrame(columns=list(DIRECT_COLUMNS))
+    held = detail[~direct & keys.isin(both)]
+    funds = (
+        pd.DataFrame({"key": held["key"].to_numpy(), "fund": held["fund"].map(_bare).to_numpy()})
+        .drop_duplicates()
+        .sort_values(["key", "fund"])
+        .groupby("key")["fund"]
+        .agg(", ".join)
+    )
+    names = _company_names(keys, detail["name"])
+    out = pd.DataFrame(
+        {
+            "company": names.reindex(both).to_numpy(),
+            "direct": own.reindex(both).to_numpy(),
+            "in_funds": inside.reindex(both).to_numpy(),
+            "funds": funds.reindex(both).to_numpy(),
+        }
+    )
+    order = (out["direct"] + out["in_funds"]).sort_values(ascending=False, kind="stable").index
+    return out.loc[order].reset_index(drop=True)
 
 
 def by_country(rows: pd.DataFrame) -> pd.Series:

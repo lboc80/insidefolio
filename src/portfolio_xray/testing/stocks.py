@@ -8,12 +8,14 @@ synthetic. :func:`add_stocks` registers them on a scenario's fakes.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
-from portfolio_xray.testing.fakes import FakeYahoo
+from portfolio_xray.testing.fakes import FakeHttp, FakeResponse, FakeYahoo
+from portfolio_xray.testing.holdings_universe import fund_constituents
 from portfolio_xray.testing.synthetic import EUR_HOLIDAYS, USD_HOLIDAYS, SeriesSpec
 
 __all__ = [
@@ -21,6 +23,7 @@ __all__ = [
     "STOCKS",
     "Stock",
     "add_stocks",
+    "etfcompare_holdings",
     "stock_listings",
 ]
 
@@ -196,3 +199,29 @@ def add_stocks(
         if key not in yahoo.extra:
             yahoo.extra[key] = market.fx_series(key, fx_start, level, 0.06)
             yahoo.currencies[key] = currency
+
+
+def etfcompare_holdings(http: FakeHttp, isin: str, fund: str) -> None:
+    """Serve the synthetic ``fund``'s constituents (see
+    :func:`~portfolio_xray.testing.holdings_universe.fund_constituents`) as the
+    etfcompare answer for ``isin``, the look-through of a fund that has no
+    configuration."""
+    members = fund_constituents(fund)
+    total = sum(c.size for c in members)
+    rows = [
+        {
+            "name": c.name,
+            "isin": c.isin,
+            "weight": 100.0 * c.size / total,
+            "country": c.country,
+            "sector": c.sector,
+            "assetClass": "EQ.STOCK",
+        }
+        for c in members
+    ]
+    body = json.dumps({"found": True, "fund": {}, "holdings": {"ok": True, "holdings": rows}})
+
+    def answer(url: str, params: dict[str, Any]) -> FakeResponse:
+        return FakeResponse(200, body.encode())
+
+    http.add(f"https://etfcompare.eu/api/fund?q={isin}", answer)

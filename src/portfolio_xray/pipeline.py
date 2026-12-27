@@ -40,6 +40,7 @@ from portfolio_xray.instruments.borsa_italiana import BorsaItaliana
 from portfolio_xray.instruments.currency import FundCurrency, fund_currency, quote_currency
 from portfolio_xray.instruments.resolver import IsinResolver, overrides_from_config
 from portfolio_xray.lookthrough.aggregate import (
+    DIRECT_COLUMNS,
     Concentration,
     CoverageSummary,
     FundInput,
@@ -47,6 +48,7 @@ from portfolio_xray.lookthrough.aggregate import (
     by_company,
     concentration_metrics,
     coverage_summary,
+    held_directly_and_in_funds,
 )
 from portfolio_xray.lookthrough.base import HttpGet
 from portfolio_xray.lookthrough.currency import exposure_from_holdings
@@ -59,6 +61,7 @@ from portfolio_xray.lookthrough.overlap import (
     pairwise_overlap,
     venn_geometry,
 )
+from portfolio_xray.lookthrough.stocks import CachedProfiles, StockProfile, stock_holdings
 from portfolio_xray.models import black_litterman, frontier, mean_variance
 from portfolio_xray.models.black_litterman import BlackLittermanResult, ResolvedView
 from portfolio_xray.models.blend import (
@@ -229,8 +232,13 @@ class LookthroughSection:
     companies: pd.DataFrame
     concentration: Concentration
     pairs: pd.DataFrame
+    """Pairs of funds with companies in common (single shares are not funds)."""
     venn: pd.DataFrame
     overlap: OverlapSummary | None
+    """Companies held through more than one position, single shares included."""
+    direct: pd.DataFrame = field(default_factory=lambda: pd.DataFrame(columns=list(DIRECT_COLUMNS)))
+    """Companies held both as a single share and inside funds (see
+    :func:`~portfolio_xray.lookthrough.aggregate.held_directly_and_in_funds`)."""
 
 
 @dataclass(frozen=True)
@@ -596,6 +604,11 @@ def run_analysis(
 
 
 # ------------------------------------------------------------------ helpers
+def _is_stock(config: AppConfig, isin_by_ticker: Mapping[str, str], ticker: str) -> bool:
+    instrument = config.instruments.get(isin_by_ticker.get(ticker, ticker))
+    return instrument is not None and instrument.is_stock
+
+
 def _equity_values(config: AppConfig, values: dict[str, float]) -> dict[str, float]:
     """The fund positions that are looked through: not the cash-like funds,
     nor those known to hold bonds, commodities or anything but equity."""
@@ -621,17 +634,31 @@ def fetch_fund_holdings(
     get: HttpGet = http_get,
     now: Callable[[], datetime] = datetime.now,
     diagnostics: Diagnostics | None = None,
+    profiles: Callable[[str, Sequence[str]], StockProfile | None] | None = None,
 ) -> list[FundInput]:
     """The holdings of every looked-through fund (empty when the look-through
     is disabled). Shared by the currency exposure and :func:`run_lookthrough`
-    so nothing is downloaded twice."""
+    so nothing is downloaded twice. A single share is looked through as
+    itself, from its company profile (``profiles``, by default Yahoo's,
+    cached next to the holdings; see :mod:`portfolio_xray.lookthrough.stocks`)."""
     cfg = config.model.lookthrough
     if not cfg.enabled:
         return []
     funds: list[FundInput] = []
+    if profiles is None:
+        profiles = CachedProfiles(Path(cfg.holdings_dir) / "stocks.json", cfg.cache_days)
     for ticker, value in _equity_values(config, values).items():
         isin = isin_by_ticker.get(ticker, ticker)
         instrument = config.instruments.get(isin)
+        if instrument is not None and instrument.is_stock and not instrument.holdings_sources:
+            # a share holds itself (a holdings file the user configured still wins)
+            listings = [ticker, *instrument.ticker_alternatives]
+            profile = profiles(isin, listings)
+            name = instrument.label or ticker
+            funds.append(
+                FundInput(ticker, value, stock_holdings(ticker, isin, name, profile, diagnostics))
+            )
+            continue
         held = holdings_for_instrument(
             ticker,
             isin,
@@ -714,7 +741,9 @@ def run_lookthrough(
         highlight_patterns=cfg.highlight_group.patterns,
         benchmark=benchmark,
     )
-    pairs, _ = pairwise_overlap(rows)
+    # a share is not a fund: it has no overlap with the funds, only companies in common
+    stocks = {t for t in values if _is_stock(config, isin_by_ticker, t)}
+    pairs, _ = pairwise_overlap(rows[~rows["fund"].isin(stocks)])
     return LookthroughSection(
         rows=rows,
         coverage=coverage,
@@ -724,6 +753,7 @@ def run_lookthrough(
         pairs=pairs,
         venn=venn_geometry(pairs),
         overlap=overlap_summary(rows),
+        direct=held_directly_and_in_funds(rows, stocks),
     )
 
 
@@ -978,7 +1008,8 @@ def _currency_map(
 ) -> dict[str, dict[str, float]]:
     """Currency exposure per ticker.
 
-    In this order: the configured ``currency_exposure``; the currency the
+    In this order: the configured ``currency_exposure``; for a single share,
+    the currency of the company's country; the currency the
     fund describes itself in (:func:`~portfolio_xray.instruments.currency.
     fund_currency`: a hedge in its name, the currency of a bond or
     money-market focus, the dollar of commodities); the countries of the
@@ -995,6 +1026,11 @@ def _currency_map(
         if instrument.currency_exposure:
             out[t] = instrument.currency_exposure
             continue
+        frame = frames.get(t)
+        if instrument.is_stock and frame is not None and not frame.empty:
+            # a company's currency is that of its country, as inside the funds
+            out[t] = exposure_from_holdings(frame)
+            continue
         own = (names or {}).get(isin)
         described = fund_currency(
             tuple(n for n in (own, instrument.name, instrument.label) if n),
@@ -1006,7 +1042,6 @@ def _currency_map(
             out[t] = {described.currency: 1.0}
             _note_fund_currency(diagnostics, t, own or instrument.label or t, described, instrument)
             continue
-        frame = frames.get(t)
         if frame is not None and not frame.empty:
             out[t] = exposure_from_holdings(frame)
             diagnostics.info(

@@ -57,7 +57,7 @@ _TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
 _MISSING = "N/D: exact issuer file required in holdings/"
 _FAILED = "download failed"
 
-Origin = Literal["manual", "cache", "download", "static", "missing", "failed"]
+Origin = Literal["manual", "cache", "download", "static", "missing", "failed", "stock"]
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,8 @@ class FundHoldings:
     as_of: str | None
     note: str
     """The source's ``note`` (``direct``/``proxy``/``partial``), ``manual``
-    for a user file, ``N/D`` when missing."""
+    for a user file, ``single share`` for a share looked through as itself,
+    ``N/D`` when missing."""
     origin: Origin
 
 
