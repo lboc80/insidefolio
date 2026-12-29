@@ -28,7 +28,7 @@ at or above 80 %.
 ## Tests never use the network
 
 `pytest-socket` blocks every socket. Prices, holdings and rates come from the
-fakes in `portfolio_xray.testing` and from the reference scenario
+fakes in `insidefolio.testing` and from the reference scenario
 (`tests/fixtures/`). A test that needs data from a new source adds a fake for
 it; it does not call the real service.
 
@@ -47,7 +47,7 @@ list rather than working around it.
 ## Layout
 
 ```
-src/portfolio_xray/
+src/insidefolio/
   importers/     broker exports -> positions
   portfolio/     classification, weights, bounds
   instruments/   ISIN to ticker (OpenFIGI), bond terms (Borsa Italiana)
@@ -79,7 +79,7 @@ registered in `report/build.py`.
 
 ## A new language
 
-Copy `src/portfolio_xray/report/locales/en.yaml` to `<code>.yaml`,
+Copy `src/insidefolio/report/locales/en.yaml` to `<code>.yaml`,
 translate the values (quote a value that contains `: `), add the code to
 `ReportConfig.language` in `config/models.py`, and the parity test will tell
 you what is missing.

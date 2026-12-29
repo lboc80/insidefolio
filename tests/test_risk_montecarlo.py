@@ -19,11 +19,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.prices.base import Interval, Period
-from portfolio_xray.prices.cleaning import remove_transient_spikes
-from portfolio_xray.prices.resample import cut_and_resample
-from portfolio_xray.prices.splice import build_extended_panel
-from portfolio_xray.risk.montecarlo import (
+from insidefolio.prices.base import Interval, Period
+from insidefolio.prices.cleaning import remove_transient_spikes
+from insidefolio.prices.resample import cut_and_resample
+from insidefolio.prices.splice import build_extended_panel
+from insidefolio.risk.montecarlo import (
     MonteCarloParameters,
     MonteCarloSummary,
     estimate_parameters,
@@ -34,7 +34,7 @@ from portfolio_xray.risk.montecarlo import (
     simulate_multivariate,
     summarise,
 )
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
 
 #: The long-history proxies and their fallbacks for the 8 example
 #: ETFs (mirrors ``tests/test_prices_splice.py``'s ``PROXIES``/``FALLBACKS``,
@@ -343,7 +343,7 @@ def test_simulate_multivariate_matches_the_legacy(
 
 
 def test_complete_months_drops_the_open_month() -> None:
-    from portfolio_xray.risk.montecarlo import complete_months
+    from insidefolio.risk.montecarlo import complete_months
 
     idx = pd.to_datetime(["2025-04-30", "2025-05-30", "2025-06-30"])
     s = pd.Series([1.0, 2.0, 3.0], index=idx)
@@ -515,7 +515,7 @@ def test_without_contributions_the_cagr_is_unchanged() -> None:
 
 
 def test_the_money_weighted_rate_outside_the_usual_range() -> None:
-    from portfolio_xray.risk.montecarlo import _money_weighted_rate
+    from insidefolio.risk.montecarlo import _money_weighted_rate
 
     # a median below what the contributions alone add up to: the lowest rate
     assert _money_weighted_rate(100.0, 10_000.0, 500.0, 10, 12) == -0.9999

@@ -9,12 +9,12 @@ from typing import Any
 
 import pytest
 
-from portfolio_xray.config.models import EtfCompareSource
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.lookthrough.base import SourceError
-from portfolio_xray.lookthrough.fetch import holdings_for_instrument
-from portfolio_xray.lookthrough.issuers import etfcompare, fetch_source
-from portfolio_xray.testing.fakes import FakeHttp, FakeResponse
+from insidefolio.config.models import EtfCompareSource
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.lookthrough.base import SourceError
+from insidefolio.lookthrough.fetch import holdings_for_instrument
+from insidefolio.lookthrough.issuers import etfcompare, fetch_source
+from insidefolio.testing.fakes import FakeHttp, FakeResponse
 
 ISIN = "IE0000000009"
 NOW = datetime(2026, 12, 7, 12, 0, 0)

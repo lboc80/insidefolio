@@ -1,8 +1,8 @@
 {
-  "name": "portfolio-xray-web",
+  "name": "insidefolio-web",
   "private": true,
   "scripts": {
-    "build:css": "tailwindcss -i styles/input.css -o ../src/portfolio_xray/web/static/app.css --minify"
+    "build:css": "tailwindcss -i styles/input.css -o ../src/insidefolio/web/static/app.css --minify"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",

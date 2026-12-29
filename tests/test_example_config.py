@@ -8,8 +8,8 @@ from typing import Any
 
 import pytest
 
-from portfolio_xray.config import AppConfig, load_config
-from portfolio_xray.config.models import StaticSource
+from insidefolio.config import AppConfig, load_config
+from insidefolio.config.models import StaticSource
 
 LEGACY_COUNTRY = {
     "Stati Uniti": "United States",

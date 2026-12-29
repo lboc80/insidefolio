@@ -11,15 +11,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.diagnostics import Diagnostic, Diagnostics
-from portfolio_xray.pipeline import PortfolioAnalysis, _warn_short_histories
-from portfolio_xray.portfolio.schema import Portfolio
-from portfolio_xray.prices.panel import ShortHistory, history_starts, short_histories
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_xray.testing.stocks import STOCKS, add_stocks, etfcompare_holdings, stock_listings
+from insidefolio.config import AppConfig
+from insidefolio.diagnostics import Diagnostic, Diagnostics
+from insidefolio.pipeline import PortfolioAnalysis, _warn_short_histories
+from insidefolio.portfolio.schema import Portfolio
+from insidefolio.prices.panel import ShortHistory, history_starts, short_histories
+from insidefolio.report.i18n import Translator
+from insidefolio.testing.openfigi_fake import FakeOpenFigi, install
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.testing.stocks import STOCKS, add_stocks, etfcompare_holdings, stock_listings
 from tests.test_single_stocks import (
     EM,
     WORLD,

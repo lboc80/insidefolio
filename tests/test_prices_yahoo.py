@@ -3,12 +3,12 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.prices.base import PriceProvider
-from portfolio_xray.prices.yahoo import YahooProvider, extract_close, yfinance_error
-from portfolio_xray.testing.fakes import FakeYahoo, activate
-from portfolio_xray.testing.synthetic import SyntheticMarket
-from portfolio_xray.testing.universe import AS_OF, example_market
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.prices.base import PriceProvider
+from insidefolio.prices.yahoo import YahooProvider, extract_close, yfinance_error
+from insidefolio.testing.fakes import FakeYahoo, activate
+from insidefolio.testing.synthetic import SyntheticMarket
+from insidefolio.testing.universe import AS_OF, example_market
 
 
 @pytest.fixture(scope="module")

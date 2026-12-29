@@ -8,13 +8,13 @@ from typing import Any
 import pytest
 from pypdf import PdfReader
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.report import sections
-from portfolio_xray.report.build import SECTIONS, build_document, select_sections
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.report.model import Bullets, Chart, Preformatted, Table
-from portfolio_xray.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
-from portfolio_xray.report.renderers.pdf import PdfRenderer
+from insidefolio.config import AppConfig
+from insidefolio.report import sections
+from insidefolio.report.build import SECTIONS, build_document, select_sections
+from insidefolio.report.i18n import Translator
+from insidefolio.report.model import Bullets, Chart, Preformatted, Table
+from insidefolio.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
+from insidefolio.report.renderers.pdf import PdfRenderer
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
 
 

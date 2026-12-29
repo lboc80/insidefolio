@@ -1,4 +1,4 @@
-"""The portfolio-xray input format: CSV, JSON and YAML, and what the example holds."""
+"""The insidefolio input format: CSV, JSON and YAML, and what the example holds."""
 
 from __future__ import annotations
 
@@ -10,11 +10,11 @@ from typing import Any
 import pytest
 import yaml
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.importers import ExportParseError, InputDocument, StandardImporter
-from portfolio_xray.importers.standard import FIELDS, REQUIRED_COLUMNS, detect_format
-from portfolio_xray.portfolio import (
+from insidefolio.config import AppConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.importers import ExportParseError, InputDocument, StandardImporter
+from insidefolio.importers.standard import FIELDS, REQUIRED_COLUMNS, detect_format
+from insidefolio.portfolio import (
     InstrumentType,
     UnknownInstrumentError,
     bond_values,

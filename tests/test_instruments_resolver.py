@@ -12,15 +12,15 @@ from typing import Any
 
 import pytest
 
-from portfolio_xray.config.models import AppConfig, InstrumentConfig, OpenFigiConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.instruments import (
+from insidefolio.config.models import AppConfig, InstrumentConfig, OpenFigiConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.instruments import (
     IsinResolver,
     overrides_from_config,
     quote_currency,
 )
-from portfolio_xray.instruments.resolver import API_KEY_HEADER, OPENFIGI_MAPPING_URL
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
+from insidefolio.instruments.resolver import API_KEY_HEADER, OPENFIGI_MAPPING_URL
+from insidefolio.testing.openfigi_fake import FakeOpenFigi, install
 
 # Fictitious identifiers: the tests never depend on real listings.
 WORLD = "IE00B4L5Y983"

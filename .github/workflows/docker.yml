@@ -27,7 +27,7 @@ jobs:
     # ("Review deployments" on the run page) before anything is built or pushed.
     environment: dockerhub
     env:
-      IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/portfolio-xray
+      IMAGE: ${{ vars.DOCKERHUB_USERNAME }}/insidefolio
       TAG: ${{ github.event.workflow_run.head_branch }}
     steps:
       - uses: actions/checkout@v4

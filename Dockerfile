@@ -1,24 +1,24 @@
 # syntax=docker/dockerfile:1
 #
-# portfolio-xray: one image for the command line and the web page.
+# insidefolio: one image for the command line and the web page.
 #
 # Build:
-#   docker build -t portfolio-xray .
+#   docker build -t insidefolio .
 #
 # Command line: your files are mounted read-only, the results go to /out:
 #   docker run --rm \
 #     -v "$PWD/my_portfolio.csv:/data/portfolio.csv:ro" \
 #     -v "$PWD/my_config.yaml:/data/config.yaml:ro" \
 #     -v "$PWD/out:/out" \
-#     portfolio-xray analyze /data/portfolio.csv --config /data/config.yaml \
+#     insidefolio analyze /data/portfolio.csv --config /data/config.yaml \
 #       --json /out/result.json
 #
 # Web page, reachable from this computer only (uploads are personal data):
-#   docker run --rm -p 127.0.0.1:8080:8080 portfolio-xray \
+#   docker run --rm -p 127.0.0.1:8080:8080 insidefolio \
 #     web --host 0.0.0.0 --port 8080
 #
 # Quick check on the bundled example:
-#   docker run --rm portfolio-xray analyze examples/example_portfolio.csv \
+#   docker run --rm insidefolio analyze examples/example_portfolio.csv \
 #     --config examples/config.example.yaml
 
 FROM python:3.12-slim AS builder
@@ -36,10 +36,10 @@ RUN pip install --no-cache-dir --upgrade pip \
 
 FROM python:3.12-slim AS runtime
 
-LABEL org.opencontainers.image.title="portfolio-xray" \
+LABEL org.opencontainers.image.title="insidefolio" \
       org.opencontainers.image.description="Broker-agnostic portfolio analysis: allocation, risk, stress, Monte Carlo. Command line and web page." \
-      org.opencontainers.image.url="https://github.com/lboc80/portfolio-xray" \
-      org.opencontainers.image.source="https://github.com/lboc80/portfolio-xray" \
+      org.opencontainers.image.url="https://github.com/lboc80/insidefolio" \
+      org.opencontainers.image.source="https://github.com/lboc80/insidefolio" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 
 # Matplotlib renders to a non-interactive backend, so importing it never
@@ -50,7 +50,7 @@ ENV MPLBACKEND=Agg \
     PYTHONUNBUFFERED=1 \
     PA_JOBS_DIR=/app/jobs
 
-RUN useradd --create-home --uid 1000 xray
+RUN useradd --create-home --uid 1000 insidefolio
 WORKDIR /app
 
 COPY --from=builder /opt/venv /opt/venv
@@ -59,10 +59,10 @@ COPY --from=builder /opt/venv /opt/venv
 COPY examples ./examples
 COPY DISCLAIMER.md ./
 
-RUN mkdir -p /out /app/jobs && chown -R xray:xray /app /out
-USER xray
+RUN mkdir -p /out /app/jobs && chown -R insidefolio:insidefolio /app /out
+USER insidefolio
 VOLUME ["/out"]
 EXPOSE 8080
 
-ENTRYPOINT ["portfolio-xray"]
+ENTRYPOINT ["insidefolio"]
 CMD ["--help"]

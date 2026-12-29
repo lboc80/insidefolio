@@ -3,8 +3,8 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "portfolio-xray"
-version = "0.2.9"
+name = "insidefolio"
+version = "0.3.0"
 description = "Broker-agnostic portfolio analysis suite: allocation, risk, stress, Monte Carlo, look-through and a PDF report."
 readme = "README.md"
 license = "AGPL-3.0-only"
@@ -65,17 +65,17 @@ dev = [
 ]
 
 [project.scripts]
-portfolio-xray = "portfolio_xray.cli:main"
+insidefolio = "insidefolio.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/lboc80/portfolio-xray"
-Issues = "https://github.com/lboc80/portfolio-xray/issues"
+Homepage = "https://github.com/lboc80/insidefolio"
+Issues = "https://github.com/lboc80/insidefolio/issues"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-portfolio_xray = [
+insidefolio = [
     "py.typed",
     "report/locales/*.yaml",
     "web/templates/*.html",
@@ -99,11 +99,11 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["N802", "N806"]
 # the web package is a FastAPI front end: File(...) as a default is how FastAPI declares uploads
-"src/portfolio_xray/web/**" = ["B008"]
+"src/insidefolio/web/**" = ["B008"]
 
 # ---------------------------------------------------------------- mypy
 [tool.mypy]
-files = ["src/portfolio_xray"]
+files = ["src/insidefolio"]
 strict = true
 warn_unreachable = true
 disallow_any_generics = true
@@ -122,7 +122,7 @@ markers = ["slow: end-to-end runs that take about a minute"]
 
 # ---------------------------------------------------------------- coverage
 [tool.coverage.run]
-source = ["src/portfolio_xray"]
+source = ["src/insidefolio"]
 
 [tool.coverage.report]
 fail_under = 80

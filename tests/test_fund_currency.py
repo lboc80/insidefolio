@@ -8,13 +8,13 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from portfolio_xray.config.models import AppConfig, InstrumentConfig
-from portfolio_xray.diagnostics import Diagnostic, Diagnostics
-from portfolio_xray.instruments.currency import FundCurrency, fund_currency
-from portfolio_xray.lookthrough.aggregate import FundInput
-from portfolio_xray.lookthrough.fetch import FundHoldings
-from portfolio_xray.pipeline import _currency_map
-from portfolio_xray.report.i18n import Translator
+from insidefolio.config.models import AppConfig, InstrumentConfig
+from insidefolio.diagnostics import Diagnostic, Diagnostics
+from insidefolio.instruments.currency import FundCurrency, fund_currency
+from insidefolio.lookthrough.aggregate import FundInput
+from insidefolio.lookthrough.fetch import FundHoldings
+from insidefolio.pipeline import _currency_map
+from insidefolio.report.i18n import Translator
 
 GOLD = "IE00B4ND3602"
 BONDS = "IE00B3F81R35"
@@ -172,8 +172,8 @@ def test_the_currency_section_of_the_report_shows_it(
 ) -> None:
     from types import SimpleNamespace
 
-    from portfolio_xray.report.model import Callout
-    from portfolio_xray.report.sections import currency
+    from insidefolio.report.model import Callout
+    from insidefolio.report.sections import currency
 
     _out, diag = mapped
     analysis = SimpleNamespace(

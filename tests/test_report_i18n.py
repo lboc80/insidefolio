@@ -9,10 +9,10 @@ from pathlib import Path
 import pytest
 import yaml
 
-from portfolio_xray.config.models import ReportConfig
-from portfolio_xray.lookthrough import normalize
-from portfolio_xray.report import i18n
-from portfolio_xray.report.i18n import MissingTranslationError, Translator, translator_for
+from insidefolio.config.models import ReportConfig
+from insidefolio.lookthrough import normalize
+from insidefolio.report import i18n
+from insidefolio.report.i18n import MissingTranslationError, Translator, translator_for
 
 LOCALES = Path(i18n.__file__).parent / "locales"
 

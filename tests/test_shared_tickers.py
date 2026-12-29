@@ -10,14 +10,14 @@ from typing import Any
 
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.config.models import InstrumentConfig, ViewConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.pipeline import PortfolioAnalysis, _resolve_views, _ticker_for_key
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_xray.testing.stocks import STOCKS, add_stocks, stock_listings
+from insidefolio.config import AppConfig
+from insidefolio.config.models import InstrumentConfig, ViewConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.pipeline import PortfolioAnalysis, _resolve_views, _ticker_for_key
+from insidefolio.report.i18n import Translator
+from insidefolio.testing.openfigi_fake import FakeOpenFigi, install
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.testing.stocks import STOCKS, add_stocks, stock_listings
 from tests.test_single_stocks import _markdown, analyse, stock_line, write_portfolio
 
 ENI, BP = STOCKS["eni"].isin, STOCKS["bp"].isin

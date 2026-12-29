@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from portfolio_xray.prices.http import HostThrottle
+from insidefolio.prices.http import HostThrottle
 
 
 class Clock:

@@ -11,13 +11,13 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from portfolio_xray.config.models import AppConfig, InstrumentConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.pipeline import _build_sources, _last_close, _value_from_market
-from portfolio_xray.portfolio.schema import Portfolio, Position
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.testing.fakes import FakeHttp, FakeYahoo, activate, justetf_routes
-from portfolio_xray.testing.synthetic import SeriesSpec, SyntheticMarket
+from insidefolio.config.models import AppConfig, InstrumentConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.pipeline import _build_sources, _last_close, _value_from_market
+from insidefolio.portfolio.schema import Portfolio, Position
+from insidefolio.report.i18n import Translator
+from insidefolio.testing.fakes import FakeHttp, FakeYahoo, activate, justetf_routes
+from insidefolio.testing.synthetic import SeriesSpec, SyntheticMarket
 
 END = date(2025, 6, 30)
 DAYS = pd.bdate_range(end=END, periods=60)

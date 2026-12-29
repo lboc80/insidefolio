@@ -9,13 +9,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.pipeline import _last_close, eur_converter
-from portfolio_xray.portfolio.aggregate import mark_to_market
-from portfolio_xray.portfolio.schema import InstrumentType, Portfolio, Position
-from portfolio_xray.prices.base import Interval, PriceSeries
-from portfolio_xray.prices.fx import cross_to_eur
-from portfolio_xray.prices.panel import SeriesFetcher, ToEur
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.pipeline import _last_close, eur_converter
+from insidefolio.portfolio.aggregate import mark_to_market
+from insidefolio.portfolio.schema import InstrumentType, Portfolio, Position
+from insidefolio.prices.base import Interval, PriceSeries
+from insidefolio.prices.fx import cross_to_eur
+from insidefolio.prices.panel import SeriesFetcher, ToEur
 
 DAYS = pd.bdate_range("2024-01-01", periods=4)
 PRICES = pd.Series([100.0, 110.0, 120.0, 130.0], index=DAYS, name="X")
@@ -53,8 +53,8 @@ def test_a_euro_series_needs_no_rate() -> None:
 
 
 def test_adding_the_stocks_twice_keeps_the_first_series() -> None:
-    from portfolio_xray.testing.scenario import reference_scenario
-    from portfolio_xray.testing.stocks import add_stocks
+    from insidefolio.testing.scenario import reference_scenario
+    from insidefolio.testing.stocks import add_stocks
 
     yahoo = reference_scenario().yahoo
     add_stocks(yahoo, ["eni"])

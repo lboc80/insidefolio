@@ -9,9 +9,9 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from portfolio_xray.models.black_litterman import ResolvedView, optimise
-from portfolio_xray.models.covariance import ledoit_wolf
-from portfolio_xray.prices.panel import estimation_panel
+from insidefolio.models.black_litterman import ResolvedView, optimise
+from insidefolio.models.covariance import ledoit_wolf
+from insidefolio.prices.panel import estimation_panel
 from tests.reference_shapes import to_frame, to_series
 
 

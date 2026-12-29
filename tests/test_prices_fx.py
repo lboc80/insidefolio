@@ -12,14 +12,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.prices.base import PriceSeries
-from portfolio_xray.prices.ecb import EcbFxProvider
-from portfolio_xray.prices.fx import eurusd, quote_currency, to_eur
-from portfolio_xray.prices.yahoo import YahooProvider
-from portfolio_xray.testing.fakes import FakeHttp, FakeYahoo, activate, ecb_route
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_xray.testing.universe import FX_KEY, example_market
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.prices.base import PriceSeries
+from insidefolio.prices.ecb import EcbFxProvider
+from insidefolio.prices.fx import eurusd, quote_currency, to_eur
+from insidefolio.prices.yahoo import YahooProvider
+from insidefolio.testing.fakes import FakeHttp, FakeYahoo, activate, ecb_route
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.testing.universe import FX_KEY, example_market
 
 
 @pytest.fixture(scope="module")

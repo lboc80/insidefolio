@@ -14,10 +14,10 @@ from typing import Any
 import numpy as np
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.pipeline import run_analysis
-from portfolio_xray.testing.fakes import activate
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.config import AppConfig
+from insidefolio.pipeline import run_analysis
+from insidefolio.testing.fakes import activate
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
 from tests.reference_shapes import to_series
 
 
@@ -151,7 +151,7 @@ def test_monte_carlo_matches_the_legacy_while_the_bond_earns_its_yield(
 ) -> None:
     # The legacy earned the bond's yield for the whole horizon: with that rate
     # in every step the simulations are the legacy's.
-    from portfolio_xray import pipeline
+    from insidefolio import pipeline
 
     def legacy_rates(bonds: Any, horizon_years: int, steps_per_year: int, rf: float) -> Any:
         total = sum(b.market_value for b in bonds)
@@ -296,8 +296,8 @@ def test_pipeline_without_views_uses_the_prior(
 
 def unvalued(examples_dir: Path, **changes: Any) -> Any:
     """The example portfolio as it comes from the manual form: no value, no price."""
-    from portfolio_xray.importers import load_portfolio
-    from portfolio_xray.portfolio.schema import Portfolio
+    from insidefolio.importers import load_portfolio
+    from insidefolio.portfolio.schema import Portfolio
 
     positions = tuple(
         p.model_copy(update={"value": 0.0, "price": None, **changes})
@@ -309,8 +309,8 @@ def unvalued(examples_dir: Path, **changes: Any) -> Any:
 def test_positions_without_a_value_are_valued_from_the_market(
     scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path, tmp_path: Path
 ) -> None:
-    from portfolio_xray.diagnostics import Diagnostics
-    from portfolio_xray.pipeline import _value_from_market
+    from insidefolio.diagnostics import Diagnostics
+    from insidefolio.pipeline import _value_from_market
 
     config = with_holdings_dir(example_config, tmp_path)
     diagnostics = Diagnostics()
@@ -330,8 +330,8 @@ def test_positions_without_a_value_are_valued_from_the_market(
 def test_a_bond_without_a_value_is_valued_at_cost(
     scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path, tmp_path: Path
 ) -> None:
-    from portfolio_xray.diagnostics import Diagnostics
-    from portfolio_xray.pipeline import _value_from_market
+    from insidefolio.diagnostics import Diagnostics
+    from insidefolio.pipeline import _value_from_market
 
     config = with_holdings_dir(example_config, tmp_path)
     diagnostics = Diagnostics()
@@ -346,8 +346,8 @@ def test_a_bond_without_a_value_is_valued_at_cost(
 def test_a_fund_with_no_market_price_is_valued_at_cost(
     scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path, tmp_path: Path
 ) -> None:
-    from portfolio_xray.diagnostics import Diagnostics
-    from portfolio_xray.pipeline import _value_from_market
+    from insidefolio.diagnostics import Diagnostics
+    from insidefolio.pipeline import _value_from_market
 
     instruments = dict(example_config.instruments)
     instruments["IE00B4L5Y983"] = instruments["IE00B4L5Y983"].model_copy(
@@ -368,9 +368,9 @@ def test_a_fund_with_no_market_price_is_valued_at_cost(
 def test_positions_that_have_a_value_are_left_alone(
     scenario: ReferenceScenario, example_config: AppConfig, examples_dir: Path
 ) -> None:
-    from portfolio_xray.diagnostics import Diagnostics
-    from portfolio_xray.importers import load_portfolio
-    from portfolio_xray.pipeline import _value_from_market
+    from insidefolio.diagnostics import Diagnostics
+    from insidefolio.importers import load_portfolio
+    from insidefolio.pipeline import _value_from_market
 
     raw = load_portfolio(examples_dir / "example_portfolio.csv")
     assert _value_from_market(raw, example_config, Diagnostics()) is raw

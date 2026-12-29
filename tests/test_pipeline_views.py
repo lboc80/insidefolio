@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from portfolio_xray.config.models import AppConfig, InstrumentConfig, ViewConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.pipeline import _resolve_views
+from insidefolio.config.models import AppConfig, InstrumentConfig, ViewConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.pipeline import _resolve_views
 
 _INSTRUMENTS = {
     "IE00B4L5Y983": InstrumentConfig(ticker="EUNL.DE"),

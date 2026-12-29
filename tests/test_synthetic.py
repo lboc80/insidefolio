@@ -6,13 +6,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.testing.synthetic import (
+from insidefolio.testing.synthetic import (
     SeriesSpec,
     SyntheticMarket,
     inject_level_shift,
     inject_transient_spike,
 )
-from portfolio_xray.testing.universe import AS_OF, ETF_TICKER_BY_ISIN, example_market
+from insidefolio.testing.universe import AS_OF, ETF_TICKER_BY_ISIN, example_market
 
 
 def test_series_are_deterministic_and_order_independent() -> None:

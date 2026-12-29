@@ -8,20 +8,20 @@ from pathlib import Path
 import pytest
 import requests
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.instruments.bonds import ListedBond
-from portfolio_xray.instruments.borsa_italiana import (
+from insidefolio.config import AppConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.instruments.bonds import ListedBond
+from insidefolio.instruments.borsa_italiana import (
     EUROTLX_URL,
     MOT_URL,
     BorsaItaliana,
     parse_page,
 )
-from portfolio_xray.instruments.resolver import IsinResolver
-from portfolio_xray.pipeline import _reconcile_bonds, infer_configuration
-from portfolio_xray.portfolio.infer import complete_config
-from portfolio_xray.portfolio.schema import Portfolio, Position
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
+from insidefolio.instruments.resolver import IsinResolver
+from insidefolio.pipeline import _reconcile_bonds, infer_configuration
+from insidefolio.portfolio.infer import complete_config
+from insidefolio.portfolio.schema import Portfolio, Position
+from insidefolio.testing.openfigi_fake import FakeOpenFigi, install
 
 TODAY = date(2026, 1, 1)
 ISIN, OTHER = "IT0000000015", "XS0000000019"

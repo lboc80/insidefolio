@@ -12,22 +12,22 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.config.models import AppConfig, InstrumentConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.instruments.exchanges import suffix_currency
-from portfolio_xray.pipeline import (
+from insidefolio.config.models import AppConfig, InstrumentConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.instruments.exchanges import suffix_currency
+from insidefolio.pipeline import (
     _beta_series,
     _last_close,
     _run_factors,
     _stress_candidates,
     eur_converter,
 )
-from portfolio_xray.prices.base import Interval, Period, PriceSeries
-from portfolio_xray.prices.fx import series_currency
-from portfolio_xray.prices.panel import SeriesFetcher
-from portfolio_xray.prices.splice import build_extended_panel
-from portfolio_xray.risk.stress import estimate_betas
-from portfolio_xray.testing.fakes import cut_period, resample_like_yahoo
+from insidefolio.prices.base import Interval, Period, PriceSeries
+from insidefolio.prices.fx import series_currency
+from insidefolio.prices.panel import SeriesFetcher
+from insidefolio.prices.splice import build_extended_panel
+from insidefolio.risk.stress import estimate_betas
+from insidefolio.testing.fakes import cut_period, resample_like_yahoo
 
 _DAYS = pd.bdate_range("2020-01-01", "2026-12-18")
 _RNG = np.random.default_rng(7)

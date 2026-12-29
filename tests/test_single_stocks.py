@@ -1,5 +1,5 @@
 """Single stocks from the portfolio file alone: the whole analysis, on the
-reference scenario's fakes plus the stocks of :mod:`portfolio_xray.testing.stocks`."""
+reference scenario's fakes plus the stocks of :mod:`insidefolio.testing.stocks`."""
 
 from __future__ import annotations
 
@@ -11,35 +11,35 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.config import AppConfig, ConfigError, load_config
-from portfolio_xray.config.models import InstrumentConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.importers.standard import load_portfolio
-from portfolio_xray.lookthrough.overlap import overlap_summary
-from portfolio_xray.pipeline import (
+from insidefolio.config import AppConfig, ConfigError, load_config
+from insidefolio.config.models import InstrumentConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.importers.standard import load_portfolio
+from insidefolio.lookthrough.overlap import overlap_summary
+from insidefolio.pipeline import (
     PortfolioAnalysis,
     _value_from_market,
     _warn_not_converted,
     run_analysis,
 )
-from portfolio_xray.portfolio.schema import InstrumentType, Portfolio
-from portfolio_xray.prices.fx import SUBUNITS
-from portfolio_xray.prices.panel import SeriesFetcher
-from portfolio_xray.prices.yahoo import YahooProvider
-from portfolio_xray.report.build import build_document
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
-from portfolio_xray.testing.fakes import activate
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_xray.testing.stocks import (
+from insidefolio.portfolio.schema import InstrumentType, Portfolio
+from insidefolio.prices.fx import SUBUNITS
+from insidefolio.prices.panel import SeriesFetcher
+from insidefolio.prices.yahoo import YahooProvider
+from insidefolio.report.build import build_document
+from insidefolio.report.i18n import Translator
+from insidefolio.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
+from insidefolio.testing.fakes import activate
+from insidefolio.testing.openfigi_fake import FakeOpenFigi, install
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.testing.stocks import (
     STOCKS,
     Stock,
     add_stocks,
     etfcompare_holdings,
     stock_listings,
 )
-from portfolio_xray.web.manual import Row, check, to_csv
+from insidefolio.web.manual import Row, check, to_csv
 
 _EXCHANGE_OF_SUFFIX = {".DE": "GY", ".MI": "IM"}
 WORLD = "IE00B4L5Y983"
@@ -331,7 +331,7 @@ def test_the_report_counts_stocks_apart_and_never_calls_them_funds(
 
 
 def test_an_etf_only_report_keeps_its_count() -> None:
-    from portfolio_xray.report.build import _positions
+    from insidefolio.report.build import _positions
 
     class Only:
         funds = ["A", "B"]

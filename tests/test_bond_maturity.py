@@ -11,12 +11,12 @@ from typing import Any
 import numpy as np
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.config.models import BondConfig
-from portfolio_xray.pipeline import run_analysis
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.testing.fakes import activate
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.config import AppConfig
+from insidefolio.config.models import BondConfig
+from insidefolio.pipeline import run_analysis
+from insidefolio.report.i18n import Translator
+from insidefolio.testing.fakes import activate
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
 
 ISIN = "IT0005547408"
 NOMINAL = 40_000.0
@@ -174,7 +174,7 @@ def test_a_bond_days_from_maturity_has_a_duration_of_days(
 
 
 def test_rate_between_earns_the_yield_until_maturity_then_the_risk_free_rate() -> None:
-    from portfolio_xray.fixed_income.horizon import rate_between
+    from insidefolio.fixed_income.horizon import rate_between
 
     rf = 0.03
     assert rate_between(0.10, 5.0, 0.0, 1.0, rf) == 0.10  # alive the whole year
@@ -186,7 +186,7 @@ def test_rate_between_earns_the_yield_until_maturity_then_the_risk_free_rate() -
 
 
 def test_bonds_that_outlive_the_horizon_keep_the_value_weighted_yield() -> None:
-    from portfolio_xray.pipeline import ReconciledBond, _fixed_income_rates
+    from insidefolio.pipeline import ReconciledBond, _fixed_income_rates
 
     def held(value: float, ytm: float | None, years: float) -> ReconciledBond:
         cfg = _bond(date(2040, 1, 1))
