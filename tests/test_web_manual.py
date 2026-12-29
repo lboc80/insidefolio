@@ -6,8 +6,8 @@ from datetime import datetime
 
 import pytest
 
-from portfolio_xray.importers import StandardImporter
-from portfolio_xray.web.manual import Row, RowError, check, to_csv
+from insidefolio.importers import StandardImporter
+from insidefolio.web.manual import Row, RowError, check, to_csv
 
 
 def test_blank_rows_are_dropped_and_isins_put_in_capitals() -> None:
@@ -68,7 +68,7 @@ def test_the_importer_reads_back_what_was_typed() -> None:
     ]
 
 
-def test_the_file_is_in_the_portfolio_xray_format() -> None:
+def test_the_file_is_in_the_insidefolio_format() -> None:
     rows, _ = check([Row("IE00B4L5Y983", "World", "10", "100")])
     text = to_csv(rows, now=datetime(2026, 12, 21, 10, 30))
     lines = text.splitlines()

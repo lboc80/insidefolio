@@ -2,7 +2,7 @@
 
 Network access is disabled for the whole suite via ``--disable-socket`` in
 ``pyproject.toml``; every external source is replaced by the fakes in
-``portfolio_xray.testing``.
+``insidefolio.testing``.
 """
 
 # ruff: noqa: E402
@@ -33,8 +33,8 @@ def _no_waiting() -> Iterator[None]:
     """The sources are fakes, so there is nobody to be polite to: no spacing
     between requests to one host, no politeness or retry pauses. Session scope,
     so it is in place before the module fixtures run."""
-    from portfolio_xray.prices import justetf, yahoo
-    from portfolio_xray.prices.http import THROTTLE
+    from insidefolio.prices import justetf, yahoo
+    from insidefolio.prices.http import THROTTLE
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(THROTTLE, "min_interval", 0.0)
@@ -71,7 +71,7 @@ def reference(fixtures_dir: Path) -> dict[str, object]:
 @pytest.fixture(scope="session")
 def example_config(examples_dir: Path):  # type: ignore[no-untyped-def]
     """The example configuration (matches the legacy config of the fixture)."""
-    from portfolio_xray.config import load_config
+    from insidefolio.config import load_config
 
     return load_config(examples_dir / "config.example.yaml").config
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from portfolio_xray.importers.standard import FIELDS
+from insidefolio.importers.standard import FIELDS
 
 
 def test_example_portfolio_has_the_standard_layout(examples_dir: Path) -> None:

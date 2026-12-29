@@ -10,9 +10,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.config.models import HighlightGroup
-from portfolio_xray.lookthrough.aggregate import (
+from insidefolio.config import AppConfig
+from insidefolio.config.models import HighlightGroup
+from insidefolio.lookthrough.aggregate import (
     FundInput,
     build_lookthrough,
     by_company,
@@ -23,8 +23,8 @@ from portfolio_xray.lookthrough.aggregate import (
     match_group,
     to_export_frame,
 )
-from portfolio_xray.lookthrough.fetch import FundHoldings
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.lookthrough.fetch import FundHoldings
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
 from tests.test_lookthrough_fetch import EQUITY_ETFS, lookup
 from tests.test_lookthrough_normalize import COUNTRY_IT_TO_EN, SECTOR_IT_TO_EN, fixed_key
 

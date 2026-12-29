@@ -1,18 +1,18 @@
 # syntax=docker/compose:1
 #
-# portfolio-xray – Docker Compose stack
+# insidefolio – Docker Compose stack
 #
 # Usage:
 #   docker compose up --build
 #   Then open http://localhost:8080
 
 # fixed, so the image and container names do not depend on the folder's name
-name: portfolio-xray
+name: insidefolio
 
 services:
   web:
     build: .
-    image: portfolio-xray:local
+    image: insidefolio:local
     command: ["web", "--host", "0.0.0.0", "--port", "8080"]
     ports:
       - "127.0.0.1:8080:8080"   # this computer only: uploads are personal data
@@ -46,7 +46,7 @@ services:
     # Reuses the image built for the `web` service (same package); never
     # builds or pulls. Build it first with `docker compose build web`
     # (or `docker compose up --build`).
-    image: portfolio-xray:local
+    image: insidefolio:local
     pull_policy: never
     working_dir: /app          # so examples/... resolves
     profiles: ["cli"]

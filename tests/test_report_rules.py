@@ -8,12 +8,12 @@ from typing import Any
 
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.config.models import ThresholdsConfig
-from portfolio_xray.report import rules as rules_module
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.report.metrics import Metrics, from_analysis
-from portfolio_xray.report.rules import RULES, Rule, evaluate
+from insidefolio.config import AppConfig
+from insidefolio.config.models import ThresholdsConfig
+from insidefolio.report import rules as rules_module
+from insidefolio.report.i18n import Translator
+from insidefolio.report.metrics import Metrics, from_analysis
+from insidefolio.report.rules import RULES, Rule, evaluate
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
 
 TH = ThresholdsConfig()
@@ -97,7 +97,7 @@ def test_a_rule_that_fails_is_logged(
 
     failing = Rule("broken", "issue", broken, lambda m, th, t: {})
     monkeypatch.setattr(rules_module, "RULES", (failing, *RULES))
-    with caplog.at_level("WARNING", logger="portfolio_xray.report.rules"):
+    with caplog.at_level("WARNING", logger="insidefolio.report.rules"):
         findings = evaluate(Metrics(usd_share=0.9), TH, EN)
     assert "usd_high" in findings.rule_keys()
     assert any("failed" in r.getMessage() and r.exc_info for r in caplog.records)

@@ -24,7 +24,7 @@ jobs:
           ruff check .
           ruff format --check .
       - name: Type-check
-        run: mypy src/portfolio_xray
+        run: mypy src/insidefolio
       - name: Test (no network) and coverage
         run: pytest -q --disable-socket -n auto --dist loadfile --cov --cov-report=xml
       - name: Upload the coverage
@@ -39,17 +39,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build the image
-        run: docker build -t portfolio-xray:ci .
+        run: docker build -t insidefolio:ci .
       - name: Smoke test
         run: |
-          docker run --rm portfolio-xray:ci --version
-          docker run --rm --entrypoint python portfolio-xray:ci \
+          docker run --rm insidefolio:ci --version
+          docker run --rm --entrypoint python insidefolio:ci \
             -c "import uvicorn, fastapi, openpyxl"
-          docker run -d --name xray -p 127.0.0.1:8080:8080 portfolio-xray:ci \
+          docker run -d --name insidefolio -p 127.0.0.1:8080:8080 insidefolio:ci \
             web --host 0.0.0.0 --port 8080
           for i in $(seq 1 20); do
             curl -fsS http://127.0.0.1:8080/health && exit 0
             sleep 1
           done
-          docker logs xray
+          docker logs insidefolio
           exit 1

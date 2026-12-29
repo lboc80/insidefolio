@@ -6,8 +6,8 @@ from datetime import date
 
 import pytest
 
-from portfolio_xray.instruments.proxies import BY_FOCUS, BY_INDEX, inception, proxy_for
-from portfolio_xray.lookthrough.issuers.etfcompare import FundFacts
+from insidefolio.instruments.proxies import BY_FOCUS, BY_INDEX, inception, proxy_for
+from insidefolio.lookthrough.issuers.etfcompare import FundFacts
 
 AS_OF = date(2026, 10, 16)
 

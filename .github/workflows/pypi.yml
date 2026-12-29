@@ -3,7 +3,7 @@ name: PyPI
 # Publishes the package to PyPI when a version tag (v0.1.0, ...) is pushed,
 # once the CI run of that tag has finished successfully.
 # No token is stored: PyPI trusts this workflow (Trusted Publishing). One-time
-# setup on pypi.org, under Publishing: owner lboc80, repository portfolio-xray,
+# setup on pypi.org, under Publishing: owner lboc80, repository insidefolio,
 # workflow pypi.yml, environment pypi.
 
 on:

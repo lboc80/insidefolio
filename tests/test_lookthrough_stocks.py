@@ -8,15 +8,15 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.lookthrough.aggregate import (
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.lookthrough.aggregate import (
     FundInput,
     build_lookthrough,
     by_company,
     held_directly_and_in_funds,
 )
-from portfolio_xray.lookthrough.fetch import FundHoldings
-from portfolio_xray.lookthrough.stocks import (
+from insidefolio.lookthrough.fetch import FundHoldings
+from insidefolio.lookthrough.stocks import (
     CachedProfiles,
     StockProfile,
     country_of_isin,

@@ -11,26 +11,26 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.config.models import (
+from insidefolio.config import AppConfig
+from insidefolio.config.models import (
     IsharesSource,
     MixPart,
     MixSource,
     StaticHolding,
     StaticSource,
 )
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.lookthrough.fetch import (
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.lookthrough.fetch import (
     TURNOVER_LIMIT,
     FundHoldings,
     holdings_for_instrument,
     turnover,
 )
-from portfolio_xray.lookthrough.issuers import fetch_source
-from portfolio_xray.lookthrough.normalize import reclassify_internal_funds
-from portfolio_xray.testing.fakes import FakeHttp, FakeResponse, activate
-from portfolio_xray.testing.issuer_fakes import IssuerFakes, render_ishares_csv
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.lookthrough.issuers import fetch_source
+from insidefolio.lookthrough.normalize import reclassify_internal_funds
+from insidefolio.testing.fakes import FakeHttp, FakeResponse, activate
+from insidefolio.testing.issuer_fakes import IssuerFakes, render_ishares_csv
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
 from tests.test_lookthrough_normalize import COUNTRY_IT_TO_EN, SECTOR_IT_TO_EN
 
 NOTE_IT_TO_EN = {"diretto": "direct", "proxy": "proxy", "parziale": "partial", "manuale": "manual"}

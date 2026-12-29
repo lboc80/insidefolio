@@ -9,14 +9,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.pipeline import _last_price_in_eur
-from portfolio_xray.prices.base import Interval, Period, PriceSeries
-from portfolio_xray.prices.cache import SeriesCache
-from portfolio_xray.prices.cleaning import fix_scale_errors
-from portfolio_xray.prices.panel import SeriesFetcher
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.testing.fakes import resample_like_yahoo
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.pipeline import _last_price_in_eur
+from insidefolio.prices.base import Interval, Period, PriceSeries
+from insidefolio.prices.cache import SeriesCache
+from insidefolio.prices.cleaning import fix_scale_errors
+from insidefolio.prices.panel import SeriesFetcher
+from insidefolio.report.i18n import Translator
+from insidefolio.testing.fakes import resample_like_yahoo
 
 
 def daily(values: list[float] | np.ndarray, start: str = "2024-07-01") -> pd.Series:

@@ -10,12 +10,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.pipeline import MIN_PRICES, PortfolioAnalysis, _check_overlap
-from portfolio_xray.prices.panel import FILL_DAYS, model_panel
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
-from portfolio_xray.testing.scenario import ReferenceScenario, reference_scenario
-from portfolio_xray.testing.stocks import STOCKS, add_stocks, stock_listings
+from insidefolio.config import AppConfig
+from insidefolio.pipeline import MIN_PRICES, PortfolioAnalysis, _check_overlap
+from insidefolio.prices.panel import FILL_DAYS, model_panel
+from insidefolio.testing.openfigi_fake import FakeOpenFigi, install
+from insidefolio.testing.scenario import ReferenceScenario, reference_scenario
+from insidefolio.testing.stocks import STOCKS, add_stocks, stock_listings
 from tests.test_single_stocks import analyse, stock_line, write_portfolio
 
 DAYS = pd.bdate_range("2023-01-02", "2025-06-30")

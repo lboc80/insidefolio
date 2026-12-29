@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from portfolio_xray.config import AppConfig, load_config
-from portfolio_xray.config.draft import render_draft
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.instruments.bonds import btp_query, infer_bond, parse_description
-from portfolio_xray.instruments.resolver import IsinResolver
-from portfolio_xray.portfolio.infer import complete_config
-from portfolio_xray.portfolio.schema import Portfolio, Position
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi
+from insidefolio.config import AppConfig, load_config
+from insidefolio.config.draft import render_draft
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.instruments.bonds import btp_query, infer_bond, parse_description
+from insidefolio.instruments.resolver import IsinResolver
+from insidefolio.portfolio.infer import complete_config
+from insidefolio.portfolio.schema import Portfolio, Position
+from insidefolio.testing.openfigi_fake import FakeOpenFigi
 
 AS_OF = date(2026, 1, 1)
 ITALIAN, FOREIGN, LOYALTY, ETF = "IT0000000015", "XS0000000019", "IT0000000023", "IE0000000009"

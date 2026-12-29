@@ -8,10 +8,10 @@ from types import ModuleType
 
 import pytest
 
-from portfolio_xray.testing.clock import freeze_clock, no_sleep
-from portfolio_xray.testing.fakes import FakeHttp
-from portfolio_xray.testing.holdings_universe import FUNDS, fund_constituents
-from portfolio_xray.testing.issuer_fakes import (
+from insidefolio.testing.clock import freeze_clock, no_sleep
+from insidefolio.testing.fakes import FakeHttp
+from insidefolio.testing.holdings_universe import FUNDS, fund_constituents
+from insidefolio.testing.issuer_fakes import (
     IssuerFakes,
     render_ishares_csv,
     render_ssga_xlsx,

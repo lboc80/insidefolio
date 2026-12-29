@@ -8,9 +8,9 @@ from pathlib import Path
 import pytest
 from click.testing import CliRunner
 
-from portfolio_xray.cli import main
-from portfolio_xray.testing.fakes import activate
-from portfolio_xray.testing.scenario import reference_scenario
+from insidefolio.cli import main
+from insidefolio.testing.fakes import activate
+from insidefolio.testing.scenario import reference_scenario
 
 
 def test_analyze_command_runs_end_to_end(
@@ -73,7 +73,7 @@ def test_version() -> None:
     runner = CliRunner()
     result = runner.invoke(main, ["--version"])
     assert result.exit_code == 0
-    assert "portfolio-xray" in result.output
+    assert "insidefolio" in result.output
 
 
 def test_web_starts_the_page_on_this_computer(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -83,16 +83,14 @@ def test_web_starts_the_page_on_this_computer(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(uvicorn, "run", lambda app, **kwargs: calls.append((app, kwargs)))
     result = CliRunner().invoke(main, ["web", "--port", "9000"])
     assert result.exit_code == 0, result.output
-    assert calls == [
-        ("portfolio_xray.web.app:app", {"host": "127.0.0.1", "port": 9000, "workers": 1})
-    ]
+    assert calls == [("insidefolio.web.app:app", {"host": "127.0.0.1", "port": 9000, "workers": 1})]
 
 
 def test_web_without_its_extras_says_what_to_install(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "uvicorn", None)  # makes the import fail
     result = CliRunner().invoke(main, ["web"])
     assert result.exit_code == 1
-    assert 'pip install "portfolio-xray[web]"' in " ".join(result.output.split())
+    assert 'pip install "insidefolio[web]"' in " ".join(result.output.split())
 
 
 def test_sections_choose_what_the_report_holds(

@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 from pydantic import ValidationError
 
-from portfolio_xray.portfolio import InstrumentType, Portfolio, Position
+from insidefolio.portfolio import InstrumentType, Portfolio, Position
 
 
 def pos(isin: str, value: float, qty: float = 10, **kw: object) -> Position:

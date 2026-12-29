@@ -1,4 +1,4 @@
-"""Regression and unit tests for ``portfolio_xray.fixed_income``.
+"""Regression and unit tests for ``insidefolio.fixed_income``.
 
 The regression cases compare against the legacy numbers frozen in
 ``tests/fixtures/reference.json``: the single portfolio bond (a step-up BTP,
@@ -17,8 +17,8 @@ from datetime import date
 
 import pytest
 
-from portfolio_xray.config.models import BondConfig, StepUpPeriod
-from portfolio_xray.fixed_income import (
+from insidefolio.config.models import BondConfig, StepUpPeriod
+from insidefolio.fixed_income import (
     add_months,
     cash_flows,
     modified_duration,
@@ -252,7 +252,7 @@ def test_settlement_date_skips_weekends_and_target_holidays() -> None:
     ],
 )
 def test_ytm_is_found_outside_the_usual_bracket(price: float, days: int) -> None:
-    from portfolio_xray.fixed_income.ytm import solve_ytm
+    from insidefolio.fixed_income.ytm import solve_ytm
 
     as_of = date(2026, 1, 1)
     maturity = date.fromordinal(as_of.toordinal() + days)
@@ -261,7 +261,7 @@ def test_ytm_is_found_outside_the_usual_bracket(price: float, days: int) -> None
 
 
 def test_ytm_without_a_root_is_an_error() -> None:
-    from portfolio_xray.fixed_income.ytm import solve_ytm
+    from insidefolio.fixed_income.ytm import solve_ytm
 
     with pytest.raises(ValueError, match="no yield"):
         solve_ytm(0.0, [(date(2027, 1, 1), 100.0)], date(2026, 1, 1))

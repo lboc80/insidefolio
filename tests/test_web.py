@@ -15,15 +15,15 @@ import pytest_socket
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-import portfolio_xray.web
-from portfolio_xray.importers import load_portfolio
-from portfolio_xray.pipeline import STAGES
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.testing.fakes import activate
-from portfolio_xray.testing.scenario import reference_scenario
+import insidefolio.web
+from insidefolio.importers import load_portfolio
+from insidefolio.pipeline import STAGES
+from insidefolio.report.i18n import Translator
+from insidefolio.testing.fakes import activate
+from insidefolio.testing.scenario import reference_scenario
 from tests.test_portfolio_infer import install, listings, world_answer  # noqa: F401  (fixture)
 
-WEB = Path(portfolio_xray.web.__file__).with_name("app.py")
+WEB = Path(insidefolio.web.__file__).with_name("app.py")
 
 
 @pytest.fixture(autouse=True)
@@ -394,7 +394,7 @@ def test_too_many_waiting_analyses_are_refused(
 
 
 def test_a_configuration_asking_for_too_much_is_refused(web: ModuleType) -> None:
-    from portfolio_xray.config import AppConfig
+    from insidefolio.config import AppConfig
 
     config = AppConfig.model_validate(
         {"model": {"monte_carlo": {"n_simulations": 10_000_000}, "frontier": {"n_portfolios": 10}}}
@@ -404,7 +404,7 @@ def test_a_configuration_asking_for_too_much_is_refused(web: ModuleType) -> None
 
 
 def test_an_uploaded_configuration_keeps_the_server_paths(web: ModuleType) -> None:
-    from portfolio_xray.config import AppConfig
+    from insidefolio.config import AppConfig
 
     config = AppConfig.model_validate(
         {

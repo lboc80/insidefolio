@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import portfolio_xray
+import insidefolio
 
 
 def test_version_is_a_string() -> None:
-    assert isinstance(portfolio_xray.__version__, str)
+    assert isinstance(insidefolio.__version__, str)

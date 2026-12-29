@@ -14,15 +14,15 @@ import pandas as pd
 import pytest
 import yfinance
 
-from portfolio_xray.diagnostics import Diagnostic, Diagnostics
-from portfolio_xray.instruments.exchanges import suffix_currency
-from portfolio_xray.pipeline import eur_converter
-from portfolio_xray.prices.base import Interval, PriceSeries
-from portfolio_xray.prices.cache import SeriesCache
-from portfolio_xray.prices.fx import series_currency
-from portfolio_xray.prices.yahoo import YahooProvider
-from portfolio_xray.testing.fakes import FakeYahoo, activate
-from portfolio_xray.testing.synthetic import SyntheticMarket
+from insidefolio.diagnostics import Diagnostic, Diagnostics
+from insidefolio.instruments.exchanges import suffix_currency
+from insidefolio.pipeline import eur_converter
+from insidefolio.prices.base import Interval, PriceSeries
+from insidefolio.prices.cache import SeriesCache
+from insidefolio.prices.fx import series_currency
+from insidefolio.prices.yahoo import YahooProvider
+from insidefolio.testing.fakes import FakeYahoo, activate
+from insidefolio.testing.synthetic import SyntheticMarket
 
 INDEX = pd.date_range("2024-01-01", periods=5, freq="D")
 PRICES = pd.Series([100.0, 101.0, 102.0, 103.0, 104.0], index=INDEX)
@@ -252,8 +252,8 @@ def test_an_old_justetf_entry_still_works(tmp_path: Path) -> None:
 
 # ------------------------------------------------- exposure and the report
 def test_a_london_fund_without_holdings_is_not_assumed_in_dollars() -> None:
-    from portfolio_xray.config.models import AppConfig, InstrumentConfig
-    from portfolio_xray.pipeline import _currency_map
+    from insidefolio.config.models import AppConfig, InstrumentConfig
+    from insidefolio.pipeline import _currency_map
 
     isin = "IE00B3XXRP09"
     config = AppConfig(instruments={isin: InstrumentConfig(ticker="VUSA.L")})
@@ -267,10 +267,10 @@ def test_a_london_fund_without_holdings_is_not_assumed_in_dollars() -> None:
 def test_the_currency_section_says_which_prices_are_not_converted(language: str) -> None:
     from types import SimpleNamespace
 
-    from portfolio_xray.config.models import AppConfig
-    from portfolio_xray.report.i18n import Translator
-    from portfolio_xray.report.model import Callout
-    from portfolio_xray.report.sections import currency
+    from insidefolio.config.models import AppConfig
+    from insidefolio.report.i18n import Translator
+    from insidefolio.report.model import Callout
+    from insidefolio.report.sections import currency
 
     _, diag = _convert(_yahoo("VUKE.L", "GBp"))
     _, unknown = _convert(_yahoo("XXXX.ZZ", None))
@@ -296,8 +296,8 @@ def test_the_currency_section_says_which_prices_are_not_converted(language: str)
 
 @pytest.mark.parametrize("override", ["GBP", "GBp", "GBX"])
 def test_an_exposure_is_in_pounds_never_in_pence(override: str) -> None:
-    from portfolio_xray.config.models import AppConfig, InstrumentConfig
-    from portfolio_xray.pipeline import _currency_map
+    from insidefolio.config.models import AppConfig, InstrumentConfig
+    from insidefolio.pipeline import _currency_map
 
     isin = "IE00B3XXRP09"
     config = AppConfig(instruments={isin: InstrumentConfig(ticker="VUSA.L")})

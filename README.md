@@ -1,11 +1,11 @@
-# <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/lboc80/portfolio-xray/master/logo/logo-dark.svg"><img src="https://raw.githubusercontent.com/lboc80/portfolio-xray/master/logo/logo-light.svg" alt="portfolio-xray" width="420"></picture>
+# <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/lboc80/insidefolio/master/logo/logo-3d-slogan-dark.png"><img src="https://raw.githubusercontent.com/lboc80/insidefolio/master/logo/logo-3d-slogan-light.png" alt="Insidefolio: your portfolio, unpacked." width="420"></picture>
 
-[![CI](https://github.com/lboc80/portfolio-xray/actions/workflows/ci.yml/badge.svg)](https://github.com/lboc80/portfolio-xray/actions/workflows/ci.yml)
-[![Coverage](https://codecov.io/gh/lboc80/portfolio-xray/graph/badge.svg)](https://codecov.io/gh/lboc80/portfolio-xray)
-[![PyPI](https://img.shields.io/pypi/v/portfolio-xray)](https://pypi.org/project/portfolio-xray/)
-[![Python](https://img.shields.io/pypi/pyversions/portfolio-xray)](https://pypi.org/project/portfolio-xray/)
-[![Docker Hub](https://img.shields.io/docker/v/lboc80/portfolio-xray?sort=semver&label=docker)](https://hub.docker.com/r/lboc80/portfolio-xray)
-[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/lboc80/portfolio-xray/blob/master/LICENSE)
+[![CI](https://github.com/lboc80/insidefolio/actions/workflows/ci.yml/badge.svg)](https://github.com/lboc80/insidefolio/actions/workflows/ci.yml)
+[![Coverage](https://codecov.io/gh/lboc80/insidefolio/graph/badge.svg)](https://codecov.io/gh/lboc80/insidefolio)
+[![PyPI](https://img.shields.io/pypi/v/insidefolio)](https://pypi.org/project/insidefolio/)
+[![Python](https://img.shields.io/pypi/pyversions/insidefolio)](https://pypi.org/project/insidefolio/)
+[![Docker Hub](https://img.shields.io/docker/v/lboc80/insidefolio?sort=semver&label=docker)](https://hub.docker.com/r/lboc80/insidefolio)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/lboc80/insidefolio/blob/master/LICENSE)
 
 Broker-agnostic portfolio analysis. Give it your positions as a CSV, JSON or
 YAML file and it writes a PDF (and optionally a Markdown) report with:
@@ -25,7 +25,7 @@ The report is available in English and Italian. Every ticker, ISIN, bound,
 proxy and scenario comes from your configuration or is inferred from the
 portfolio file; nothing about a specific portfolio is hard-coded.
 
-> Not financial advice, see [DISCLAIMER.md](https://github.com/lboc80/portfolio-xray/blob/master/DISCLAIMER.md). The numbers are
+> Not financial advice, see [DISCLAIMER.md](https://github.com/lboc80/insidefolio/blob/master/DISCLAIMER.md). The numbers are
 > statistical estimates on historical data and on your own assumptions.
 
 ## What it looks like
@@ -35,17 +35,17 @@ portfolio, on simulated prices):
 
 | | | |
 |---|---|---|
-| ![Cover](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-cover.png) | ![Allocation](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-allocation.png) | ![Risk](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-risk.png) |
-| ![Efficient frontier](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-frontier.png) | ![Conclusions](https://raw.githubusercontent.com/lboc80/portfolio-xray/master/examples/report-conclusions.png) | |
+| ![Cover](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-cover.png) | ![Allocation](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-allocation.png) | ![Risk](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-risk.png) |
+| ![Efficient frontier](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-frontier.png) | ![Conclusions](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-conclusions.png) | |
 
 ## Install
 
 Python 3.12 or later.
 
 ```bash
-pip install portfolio-xray            # the command line
-pip install "portfolio-xray[web]"     # also the local web page
-pip install "portfolio-xray[excel]"   # also the fund holdings published in Excel
+pip install insidefolio            # the command line
+pip install "insidefolio[web]"     # also the local web page
+pip install "insidefolio[excel]"   # also the fund holdings published in Excel
 ```
 
 The `excel` extra reads the holdings of the funds whose issuer publishes them as an Excel file:
@@ -54,13 +54,13 @@ the Xtrackers and SPDR sources of the configuration, and any `.xlsx` or `.xls` f
 back to the next source in its list, or is left out of the look-through with a warning. The Docker
 image already includes it.
 
-From a clone of the [repository](https://github.com/lboc80/portfolio-xray):
+From a clone of the [repository](https://github.com/lboc80/insidefolio):
 `pip install .`
 
 ## Use
 
 ```bash
-portfolio-xray analyze my_portfolio.csv --config my_config.yaml
+insidefolio analyze my_portfolio.csv --config my_config.yaml
 ```
 
 This prints a summary in the terminal and writes
@@ -72,7 +72,7 @@ below; a `.json` or `.yaml` file works the same way.
 The configuration is optional. Without it, the tool infers tickers (through
 OpenFIGI), bounds, cash-like funds and currency exposure from the portfolio, and
 tells you what it inferred (`--check` shows that and stops). A YAML file
-overrides any of it; see [examples/config.example.yaml](https://github.com/lboc80/portfolio-xray/blob/master/examples/config.example.yaml)
+overrides any of it; see [examples/config.example.yaml](https://github.com/lboc80/insidefolio/blob/master/examples/config.example.yaml)
 for a complete, commented reference.
 
 ### Input format
@@ -119,9 +119,9 @@ positions:
     currency: EUR
 ```
 
-The same synthetic portfolio is in [CSV](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv),
-[JSON](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.json) and
-[YAML](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.yaml).
+The same synthetic portfolio is in [CSV](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.csv),
+[JSON](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.json) and
+[YAML](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.yaml).
 
 Bonds, government or corporate, need no configuration. Their coupon, maturity
 and coupon frequency come from Borsa Italiana when the bond trades on MOT or
@@ -150,7 +150,7 @@ it is added to the same company inside your ETFs, and its currency exposure is
 that of its country. Stocks are left out of the overlap between funds; the
 report lists instead the companies you hold both directly and through funds.
 For now a stock uses the same baseline expected return as an ETF (see
-[docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md),
+[docs/METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md),
 section 2). An `instruments:` entry of your own always wins over what is
 inferred.
 
@@ -173,7 +173,7 @@ equity fund, from its description for a hedged ("EUR Hedged", "EUR Daily
 Hedged", "EUR (Hedged)", "EUR-H", "USD Hedged to EUR", UBS "hEUR"), bond,
 money-market or commodity fund (a gold ETC quoted in euro counts as dollars),
 and from your `currency_exposure` when you set one (see
-[docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md),
+[docs/METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md),
 section 10).
 
 A fund with no usable price history (fewer than 30 daily prices that can be
@@ -186,12 +186,12 @@ still stops the run unless you set `portfolio.unknown_isin: warn`. The same file
 can serve a portfolio that changes: the entry of a position you have sold is ignored.
 
 Try it with the example in the repository, a synthetic portfolio: download
-[example_portfolio.csv](https://github.com/lboc80/portfolio-xray/blob/master/examples/example_portfolio.csv) and
-[config.example.yaml](https://github.com/lboc80/portfolio-xray/blob/master/examples/config.example.yaml), then run
+[example_portfolio.csv](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.csv) and
+[config.example.yaml](https://github.com/lboc80/insidefolio/blob/master/examples/config.example.yaml), then run
 (it downloads real prices and holdings):
 
 ```bash
-portfolio-xray analyze example_portfolio.csv --config config.example.yaml
+insidefolio analyze example_portfolio.csv --config config.example.yaml
 ```
 
 ### Options of `analyze`
@@ -217,7 +217,7 @@ charts as PNG files in a `_charts` folder next to it.
 ### Look-through as a CSV
 
 ```bash
-portfolio-xray holdings my_portfolio.csv --config my_config.yaml --out out/
+insidefolio holdings my_portfolio.csv --config my_config.yaml --out out/
 ```
 
 writes what your funds hold, company by company, to
@@ -225,11 +225,11 @@ writes what your funds hold, company by company, to
 
 ### Docker
 
-The image `lboc80/portfolio-xray` holds the command line and the web page
+The image `lboc80/insidefolio` holds the command line and the web page
 (Linux, `amd64` and `arm64`). Try it on the bundled example:
 
 ```bash
-docker run --rm -v "$PWD/out:/out" lboc80/portfolio-xray analyze examples/example_portfolio.csv \
+docker run --rm -v "$PWD/out:/out" lboc80/insidefolio analyze examples/example_portfolio.csv \
   --config examples/config.example.yaml --out /out
 ```
 
@@ -240,16 +240,16 @@ docker run --rm \
   -v "$PWD/my_portfolio.csv:/data/portfolio.csv:ro" \
   -v "$PWD/my_config.yaml:/data/config.yaml:ro" \
   -v "$PWD/out:/out" \
-  lboc80/portfolio-xray analyze /data/portfolio.csv --config /data/config.yaml --out /out
+  lboc80/insidefolio analyze /data/portfolio.csv --config /data/config.yaml --out /out
 ```
 
 The web page, reachable from your computer only:
 
 ```bash
-docker run --rm -p 127.0.0.1:8080:8080 lboc80/portfolio-xray web --host 0.0.0.0
+docker run --rm -p 127.0.0.1:8080:8080 lboc80/insidefolio web --host 0.0.0.0
 ```
 
-To build the image yourself, run `docker build -t portfolio-xray .` in a clone
+To build the image yourself, run `docker build -t insidefolio .` in a clone
 of the repository.
 
 ### Web interface
@@ -261,8 +261,8 @@ converted at the last exchange rate (pence divided by 100 first); when it cannot
 valued at its average cost, with a warning.
 
 ```bash
-pip install "portfolio-xray[web]"
-portfolio-xray web
+pip install "insidefolio[web]"
+insidefolio web
 ```
 
 Then open <http://localhost:8080> (`--port` changes it). Without `PA_JOBS_DIR`, uploads and reports
@@ -278,7 +278,7 @@ answers 503), and the Monte Carlo and frontier sizes an uploaded configuration m
 configuration's file paths and API-key variable are replaced by the server's own.
 
 The page uses [DaisyUI](https://daisyui.com), compiled into
-`src/portfolio_xray/web/static/app.css` so that nothing is loaded from the
+`src/insidefolio/web/static/app.css` so that nothing is loaded from the
 internet. After changing a template, rebuild it with Node 20 or later:
 `cd web && npm install && npm run build:css`.
 
@@ -295,7 +295,7 @@ internet. After changing a template, rebuild it with Node 20 or later:
   two amounts held, so that it can be read as euro in common. A single stock
   is looked through as itself, one company at 100 %.
 
-The choices and their caveats are described in [docs/METHOD.md](https://github.com/lboc80/portfolio-xray/blob/master/docs/METHOD.md).
+The choices and their caveats are described in [docs/METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md).
 
 ## Data sources and their terms
 
@@ -323,8 +323,8 @@ above.
 
 ## Development
 
-See [CONTRIBUTING.md](https://github.com/lboc80/portfolio-xray/blob/master/CONTRIBUTING.md).
+See [CONTRIBUTING.md](https://github.com/lboc80/insidefolio/blob/master/CONTRIBUTING.md).
 
 ## License
 
-GNU Affero General Public License v3, see [LICENSE](https://github.com/lboc80/portfolio-xray/blob/master/LICENSE).
+GNU Affero General Public License v3, see [LICENSE](https://github.com/lboc80/insidefolio/blob/master/LICENSE).

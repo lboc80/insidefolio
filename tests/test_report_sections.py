@@ -13,13 +13,13 @@ import pytest
 from pypdf import PdfReader
 from rich.console import Console
 
-from portfolio_xray import cli
-from portfolio_xray.config import AppConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.report import sections
-from portfolio_xray.report.i18n import Translator
-from portfolio_xray.report.metrics import from_analysis
-from portfolio_xray.report.model import (
+from insidefolio import cli
+from insidefolio.config import AppConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.report import sections
+from insidefolio.report.i18n import Translator
+from insidefolio.report.metrics import from_analysis
+from insidefolio.report.model import (
     Callout,
     Chart,
     Document,
@@ -27,8 +27,8 @@ from portfolio_xray.report.model import (
     Section,
     Table,
 )
-from portfolio_xray.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
-from portfolio_xray.report.renderers.pdf import PdfRenderer
+from insidefolio.report.renderers.markdown import MarkdownOptions, MarkdownRenderer
+from insidefolio.report.renderers.pdf import PdfRenderer
 from tests.test_pipeline import analysis, scenario  # noqa: F401  (module fixtures)
 
 BUILDERS = {

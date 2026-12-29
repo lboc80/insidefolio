@@ -10,20 +10,20 @@ from typing import Any
 
 import pytest
 
-from portfolio_xray.config.models import AppConfig, InstrumentConfig, OpenFigiConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.instruments import exchanges
-from portfolio_xray.instruments.resolver import (
+from insidefolio.config.models import AppConfig, InstrumentConfig, OpenFigiConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.instruments import exchanges
+from insidefolio.instruments.resolver import (
     DEFAULT_PREFERRED_EXCHANGES,
     IsinResolver,
     types_from_config,
 )
-from portfolio_xray.portfolio.aggregate import classify
-from portfolio_xray.portfolio.infer import complete_config
-from portfolio_xray.portfolio.schema import InstrumentType, Portfolio, Position
-from portfolio_xray.testing.openfigi_fake import FakeOpenFigi, install
-from portfolio_xray.testing.stocks import STOCKS, stock_listings
-from portfolio_xray.web.manual import Row, to_csv
+from insidefolio.portfolio.aggregate import classify
+from insidefolio.portfolio.infer import complete_config
+from insidefolio.portfolio.schema import InstrumentType, Portfolio, Position
+from insidefolio.testing.openfigi_fake import FakeOpenFigi, install
+from insidefolio.testing.stocks import STOCKS, stock_listings
+from insidefolio.web.manual import Row, to_csv
 
 APPLE = STOCKS["apple"].isin
 FUND = "IE0000000009"
@@ -520,10 +520,10 @@ def test_the_value_and_the_analysis_use_the_same_listing(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    from portfolio_xray import pipeline
-    from portfolio_xray.testing.fakes import activate
-    from portfolio_xray.testing.scenario import reference_scenario
-    from portfolio_xray.testing.stocks import add_stocks
+    from insidefolio import pipeline
+    from insidefolio.testing.fakes import activate
+    from insidefolio.testing.scenario import reference_scenario
+    from insidefolio.testing.stocks import add_stocks
 
     monkeypatch.chdir(tmp_path)
     install(monkeypatch, FakeOpenFigi(_retyped(name, kind)))

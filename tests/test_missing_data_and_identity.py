@@ -8,15 +8,15 @@ from datetime import date
 import pandas as pd
 import pytest
 
-from portfolio_xray.config import AppConfig
-from portfolio_xray.config.models import HistoricalScenario, InstrumentConfig
-from portfolio_xray.diagnostics import Diagnostics
-from portfolio_xray.lookthrough.aggregate import FundInput, build_lookthrough, by_company
-from portfolio_xray.lookthrough.fetch import FundHoldings
-from portfolio_xray.lookthrough.normalize import company_key
-from portfolio_xray.pipeline import run_lookthrough
-from portfolio_xray.portfolio.infer import asset_class_of
-from portfolio_xray.risk.stress import StressResult, by_loss, run_historical
+from insidefolio.config import AppConfig
+from insidefolio.config.models import HistoricalScenario, InstrumentConfig
+from insidefolio.diagnostics import Diagnostics
+from insidefolio.lookthrough.aggregate import FundInput, build_lookthrough, by_company
+from insidefolio.lookthrough.fetch import FundHoldings
+from insidefolio.lookthrough.normalize import company_key
+from insidefolio.pipeline import run_lookthrough
+from insidefolio.portfolio.infer import asset_class_of
+from insidefolio.risk.stress import StressResult, by_loss, run_historical
 
 CRISIS = HistoricalScenario(name="crisis", start=date(2007, 10, 9), end=date(2009, 3, 9))
 
