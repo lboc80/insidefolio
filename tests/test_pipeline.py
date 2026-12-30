@@ -42,6 +42,9 @@ def analysis(
     tmp_path_factory: pytest.TempPathFactory,
 ) -> Any:
     config = with_holdings_dir(example_config, tmp_path_factory.mktemp("holdings"))
+    # the legacy script shrank the money-market fund too
+    model = config.model.model_copy(update={"money_market_shrinkage": True})
+    config = config.model_copy(update={"model": model})
     with activate(scenario.yahoo, scenario.http):
         return run_analysis(config, examples_dir / "example_portfolio.csv", as_of=scenario.as_of)
 

@@ -9,7 +9,7 @@ applies the portfolio's per-instrument bounds.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -89,6 +89,7 @@ def optimise(
     mu_cap: float,
     mu_discount: float,
     cash_like_yields: Mapping[str, float] | None = None,
+    unshrunk: Collection[str] = (),
 ) -> MeanVarianceResult:
     """Constrained max-Sharpe optimisation with a minimum-volatility fallback.
 
@@ -109,7 +110,7 @@ def optimise(
         discount=mu_discount,
         cash_like_yields=cash_like_yields,
     )
-    cov = ledoit_wolf(prices, frequency)
+    cov = ledoit_wolf(prices, frequency, unshrunk)
     weight_bounds = [bounds[t] for t in prices.columns]
 
     diagnostics = Diagnostics()
@@ -168,6 +169,7 @@ def optimise_net_of_tax(
     mu_cap: float,
     mu_discount: float,
     cash_like_yields: Mapping[str, float] | None = None,
+    unshrunk: Collection[str] = (),
 ) -> NetOfTaxResult:
     """Mean-variance with the tax cost of selling.
 
@@ -194,7 +196,7 @@ def optimise_net_of_tax(
         discount=mu_discount,
         cash_like_yields=cash_like_yields,
     )
-    cov = ledoit_wolf(prices, frequency)
+    cov = ledoit_wolf(prices, frequency, unshrunk)
     w0 = np.array([current_weights[t] for t in tickers], dtype=float)
     c = np.array([tax_cost[t] for t in tickers], dtype=float)
 

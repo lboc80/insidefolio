@@ -23,6 +23,13 @@ offset. Weekly returns are annualised with a fixed factor of 52, so that windows
 of different years annualise the same way. Set `weekly_covariance: false` to
 use daily bars (factor 252).
 
+**Money-market funds** keep their own sample variance. The shrinkage pulls every
+variance towards the average one, which suits funds of similar risk but not a
+fund that barely moves: next to equity funds its volatility would go from about
+0.3 % to about 3 % a year, and it would seem to add risk to the portfolio. Set
+`money_market_shrinkage: true` to shrink them like the others, as versions
+before 0.3.1 did.
+
 ## 2. Expected returns
 
 The historical annualised return (CAGR) of each fund is a poor forecast, so it

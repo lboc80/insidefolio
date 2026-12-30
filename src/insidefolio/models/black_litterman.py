@@ -16,7 +16,7 @@ module's: by the time a sequence of :class:`ResolvedView` reaches
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -199,6 +199,7 @@ def optimise(
     prior_mode: Literal["portfolio", "capm"],
     benchmark: str | None,
     omega_method: Literal["canonical", "idzorek"],
+    unshrunk: Collection[str] = (),
 ) -> BlackLittermanResult:
     """Black-Litterman posterior and constrained optimisation.
 
@@ -211,7 +212,7 @@ def optimise(
     the model).
     """
     tickers = list(prices.columns)
-    cov = ledoit_wolf(prices, frequency)
+    cov = ledoit_wolf(prices, frequency, unshrunk)
     w_prior, prior_description = prior_weights(
         tickers, current_values, benchmark if prior_mode == "capm" else None
     )

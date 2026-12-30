@@ -61,6 +61,7 @@ def parameters(
     cap: float,
     discount: float,
     cash_like_yields: Mapping[str, float] | None = None,
+    unshrunk: Collection[str] = (),
 ) -> tuple[pd.Series, pd.DataFrame]:
     """``(mu, cov)`` with the same estimator as mean-variance, so Sharpe ratios
     are directly comparable."""
@@ -75,7 +76,7 @@ def parameters(
         discount=discount,
         cash_like_yields=cash_like_yields,
     )
-    cov = ledoit_wolf(prices, frequency)
+    cov = ledoit_wolf(prices, frequency, unshrunk)
     return mu, cov
 
 
