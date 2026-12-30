@@ -26,7 +26,7 @@ from insidefolio.lookthrough.fetch import (
     holdings_for_instrument,
     turnover,
 )
-from insidefolio.lookthrough.issuers import fetch_source
+from insidefolio.lookthrough.issuers import fetch_source, local_file
 from insidefolio.lookthrough.normalize import reclassify_internal_funds
 from insidefolio.testing.fakes import FakeHttp, FakeResponse, activate
 from insidefolio.testing.issuer_fakes import IssuerFakes, render_ishares_csv
@@ -291,6 +291,21 @@ def test_a_manual_file_wins_over_every_source(example_config: AppConfig, tmp_pat
     assert got.frame["name"].tolist() == ["Alpha Corp", "Beta SA"]
     assert got.frame["weight"].tolist() == pytest.approx([60.0, 40.0])
     assert not got.frame["residual"].any()
+
+
+@pytest.mark.parametrize(
+    "outside", ["{root}/private", "../private", "..\\\\private", "sub/private"]
+)
+def test_a_ticker_never_leads_out_of_the_holdings_folder(outside: str, tmp_path: Path) -> None:
+    """The ticker may come from a configuration uploaded to the web page."""
+    folder = tmp_path / "holdings"
+    (folder / "sub").mkdir(parents=True)
+    for place in (tmp_path / "private.csv", folder / "sub" / "private.csv"):
+        place.write_text("Name,Weight\nSECRET,100\n", encoding="utf-8")
+    ticker = outside.format(root=tmp_path)
+    assert local_file.find(folder, ticker, "IE00B4L5Y983") is None
+    (folder / "EUNL.csv").write_text("Name,Weight\nAPPLE,100\n", encoding="utf-8")
+    assert local_file.find(folder, "EUNL.DE", "IE00B4L5Y983") == folder / "EUNL.csv"
 
 
 def test_a_manual_file_with_a_forbidden_country_is_skipped(

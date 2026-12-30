@@ -9,12 +9,13 @@ first calendar day of the month.
 from __future__ import annotations
 
 import re
+from datetime import date
 
 import pandas as pd
 
 from insidefolio.prices.base import Interval, Period
 
-__all__ = ["cut_and_resample", "cut_period", "resample"]
+__all__ = ["cut_and_resample", "cut_period", "resample", "up_to"]
 
 _PERIOD_RE = re.compile(r"(\d+)([dmy])")
 
@@ -54,3 +55,13 @@ def cut_and_resample(
         return None
     out = resample(cut_period(series.copy(), period), interval)
     return out if len(out) else None
+
+
+def up_to(
+    daily: pd.Series | None, last_day: date, period: Period, interval: Interval
+) -> pd.Series | None:
+    """The bars of ``daily`` as they stood on ``last_day``: later days are
+    dropped first, so the last bar does not hold them either."""
+    if daily is None:
+        return None
+    return cut_and_resample(daily[daily.index <= pd.Timestamp(last_day)], period, interval)

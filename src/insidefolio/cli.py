@@ -27,6 +27,7 @@ from insidefolio.config.draft import left_out
 from insidefolio.diagnostics import Diagnostics
 from insidefolio.importers import ExportParseError
 from insidefolio.lookthrough.aggregate import to_export_frame
+from insidefolio.models.blend import BlendResult
 from insidefolio.pipeline import STAGES, PortfolioAnalysis, infer_configuration, run_analysis
 from insidefolio.portfolio.aggregate import UnknownInstrumentError
 from insidefolio.report.build import build_document, select_sections
@@ -127,7 +128,7 @@ def analyze(
     as_of = _parse_as_of(as_of_str)
 
     if check:
-        _check(console, config, portfolio_file)
+        _check(console, config, portfolio_file, as_of)
         return
 
     try:
@@ -276,11 +277,11 @@ def _write_holdings(console: Console, analysis: PortfolioAnalysis, out_dir: Path
     console.print(f"\n[green]Look-through:[/] {path}")
 
 
-def _check(console: Console, config: AppConfig, portfolio_file: Path) -> None:
+def _check(console: Console, config: AppConfig, portfolio_file: Path, as_of: date | None) -> None:
     """Show the configuration inferred for the portfolio file, without analysing it."""
     diagnostics = Diagnostics()
     try:
-        raw, completed = infer_configuration(config, portfolio_file, diagnostics)
+        raw, completed = infer_configuration(config, portfolio_file, diagnostics, as_of)
     except (ExportParseError, ValueError) as exc:
         console.print(f"[bold red]Error:[/] {exc}")
         raise SystemExit(1) from exc
@@ -425,7 +426,7 @@ def _render(console: Console, a: PortfolioAnalysis) -> None:
     mc = Table(title="Monte Carlo (10 years, multivariate)")
     mc.add_column("Percentile")
     mc.add_column("Value", justify="right")
-    summary = a.monte_carlo.summaries.get("multivariate")
+    summary = None if a.monte_carlo is None else a.monte_carlo.summaries.get("multivariate")
     if summary is not None:
         for p in (5, 25, 50, 75, 95):
             mc.add_row(f"P{p}", f"{summary.percentiles[p]:,.0f}")
@@ -483,7 +484,19 @@ def _render(console: Console, a: PortfolioAnalysis) -> None:
 
 
 # ------------------------------------------------------------------ JSON export
+def _blended(blend: BlendResult) -> dict[str, float]:
+    """The figures the terminal and the report show: with the fixed income."""
+    return {
+        "expected_return": blend.expected_return,
+        "expected_vol": blend.expected_vol,
+        "sharpe": blend.sharpe,
+    }
+
+
 def _to_jsonable(a: PortfolioAnalysis) -> dict[str, object]:
+    """The results as plain data. The figures of ``mean_variance`` and
+    ``black_litterman`` are about the funds and stocks alone; those of the
+    whole portfolio are under their ``with_fixed_income``."""
     return {
         "as_of": a.as_of.isoformat(),
         "total_value": a.total_value,
@@ -496,6 +509,7 @@ def _to_jsonable(a: PortfolioAnalysis) -> dict[str, object]:
             "expected_vol": a.mean_variance.expected_vol,
             "sharpe": a.mean_variance.sharpe,
             "method": a.mean_variance.method,
+            "with_fixed_income": _blended(a.mean_variance_blend),
         },
         "black_litterman": {
             "weights": a.black_litterman.weights,
@@ -503,6 +517,7 @@ def _to_jsonable(a: PortfolioAnalysis) -> dict[str, object]:
             "expected_vol": a.black_litterman.expected_vol,
             "sharpe": a.black_litterman.sharpe,
             "method": a.black_litterman.method,
+            "with_fixed_income": _blended(a.black_litterman_blend),
         },
         "portfolio_vol": a.portfolio_vol,
         "diversification": a.diversification,
@@ -512,7 +527,7 @@ def _to_jsonable(a: PortfolioAnalysis) -> dict[str, object]:
         ],
         "monte_carlo": {
             method: {"percentiles": s.percentiles, "cagr": s.cagr, "cvar5": s.cvar5}
-            for method, s in a.monte_carlo.summaries.items()
+            for method, s in (a.monte_carlo.summaries if a.monte_carlo else {}).items()
         },
         "currency_exposure": a.currency_exposure,
         "factor_beta": a.factor_beta,

@@ -127,7 +127,8 @@ def from_analysis(analysis: PortfolioAnalysis, config: AppConfig) -> Metrics:
         "bl_max_deviation": bl.max_deviation_from_prior,
     }
 
-    summary = analysis.monte_carlo.summaries.get(MONTE_CARLO_METHOD)
+    simulated = analysis.monte_carlo
+    summary = None if simulated is None else simulated.summaries.get(MONTE_CARLO_METHOD)
     if summary is not None:
         fields |= {
             "mc_cagr": summary.cagr,

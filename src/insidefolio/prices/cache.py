@@ -8,8 +8,9 @@ CSV files with a JSON sidecar carrying the provenance and the storage time,
 and entries older than the TTL are ignored. A Yahoo entry written in an older
 format (see :data:`FORMAT`) is ignored too, and the series fetched again: its
 currency may be guessed from the exchange suffix (``.L`` as USD), its prices
-already rescaled. The clock is injected so tests
-can age entries without waiting.
+already rescaled or cleaned of spikes. A series is stored as its source gave
+it: cuts and repairs depend on the configuration, and belong to the reader. The
+clock is injected so tests can age entries without waiting.
 """
 
 from __future__ import annotations
@@ -29,13 +30,15 @@ from insidefolio.prices.base import Interval, Period, PriceSeries
 __all__ = ["FORMAT", "CacheKey", "SeriesCache", "fetch_through"]
 
 CacheKey = tuple[str, Period, Interval]
-"""``(symbol, period, interval)`` — the legacy ``_CACHE_SERIE`` key."""
+"""``(symbol, period, interval)`` — the legacy ``_CACHE_SERIE`` key. The panel
+puts the source before the symbol it asks for (``justetf:IE00B4L5Y983``)."""
 
 _UNSAFE_RE = re.compile(r"[^A-Za-z0-9._-]")
 _TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S"
 #: Sidecar format. 2: the currency of a Yahoo series is the one Yahoo declares.
 #: 3: the series of a stock is the one served, not yet rescaled.
-FORMAT = 3
+#: 4: so is that of a fund, not yet cleaned of spikes.
+FORMAT = 4
 
 
 def _safe_name(key: CacheKey) -> str:

@@ -101,6 +101,7 @@ from insidefolio.portfolio.infer import (
 from insidefolio.portfolio.schema import Portfolio, Position
 from insidefolio.portfolio.tax import position_gains, sale_tax, tax_rates
 from insidefolio.prices.base import Interval, Period, PriceSeries
+from insidefolio.prices.cache import SeriesCache
 from insidefolio.prices.ecb import EcbFxProvider
 from insidefolio.prices.fx import (
     SUBUNITS,
@@ -124,6 +125,7 @@ from insidefolio.prices.panel import (
     model_panel,
     short_histories,
 )
+from insidefolio.prices.resample import cut_and_resample, up_to
 from insidefolio.prices.splice import build_extended_panel, extend_with_proxy
 from insidefolio.prices.yahoo import YahooProvider
 from insidefolio.risk.currency import exposure as currency_exposure
@@ -134,6 +136,7 @@ from insidefolio.risk.factors import factor_betas
 from insidefolio.risk.montecarlo import (
     MonteCarloParameters,
     MonteCarloSummary,
+    NotEnoughHistoryError,
     estimate_parameters,
     market_history,
     simulate_bootstrap,
@@ -299,7 +302,8 @@ class PortfolioAnalysis:
     currency_metrics: dict[str, float]
     factor_beta: dict[str, float]
     stress: StressSection
-    monte_carlo: MonteCarloSection
+    monte_carlo: MonteCarloSection | None
+    """``None`` when the prices cover too few months (see ``diagnostics``)."""
     frontier: FrontierSection
     lookthrough: LookthroughSection | None = None
     """``None`` when disabled, when no equity fund is left, or when the
@@ -368,7 +372,8 @@ def run_analysis(
             progress(label)
 
     stage("Importing portfolio")
-    raw, config = infer_configuration(config, portfolio_path, diagnostics)
+    bonds_by_hand = config.bond_isins
+    raw, config = infer_configuration(config, portfolio_path, diagnostics, as_of)
     resolved_as_of = _resolve_as_of(as_of, raw)
 
     stage("Connecting to price sources")
@@ -397,6 +402,11 @@ def run_analysis(
     portfolio = classify(raw, config, diagnostics)
 
     fund_values_isin = fund_values(portfolio)
+    if not fund_values_isin:
+        raise ValueError(
+            "the portfolio holds no fund or single stock to analyse, and at least one is needed:"
+            " bonds and cash are analysed only next to them"
+        )
     # From here on only the positions analysed: any other entry could share its
     # ticker with one of them, and describe it in its place.
     config = config.model_copy(
@@ -410,6 +420,7 @@ def run_analysis(
     total_value = portfolio.total_value
     equity_total = sum(values.values())
     equity_share = equity_total / total_value if total_value else 0.0
+    gains = _gains(portfolio, isin_by_ticker, fetcher, resolved_as_of, diagnostics)
 
     bounds_isin = derive_bounds(fund_values_isin, config)
     _check_bounds(bounds_isin, config, diagnostics)
@@ -466,6 +477,7 @@ def run_analysis(
         model.fixed_income_vol_default,
         model.risk_free_rate,
         diagnostics,
+        _nominal_rates(portfolio, config, bonds_by_hand, fetcher, resolved_as_of),
     )
     # One year of return: the blend's expected return and Sharpe are annual.
     fi_positions = [
@@ -508,7 +520,7 @@ def run_analysis(
     if model.mv_tax_cost:
         mv_net = _run_tax_aware_mv(
             config,
-            portfolio,
+            gains,
             weekly_10y,
             freq_10y,
             bounds,
@@ -610,7 +622,12 @@ def run_analysis(
     currency_metrics = currency_exposure_metrics(exposure, total_value)
 
     stage("Estimating factor exposure")
-    factor_beta = _run_factors(config, fetcher, tickers, isin_by_ticker, values, cash_like_tickers)
+    factor_beta = _run_factors(
+        config, fetcher, tickers, isin_by_ticker, values, cash_like_tickers, diagnostics
+    )
+
+    def ticker_for_key(key: str) -> str | None:
+        return _ticker_for_key(configured, key, ticker_by_isin, diagnostics)
 
     stage("Running the stress test")
     stress = _run_stress(
@@ -625,6 +642,7 @@ def run_analysis(
         cash_like_tickers,
         diagnostics,
         total_value,
+        ticker_for_key,
     )
 
     stage("Running Monte Carlo simulations")
@@ -647,7 +665,7 @@ def run_analysis(
     stage("Computing the efficient frontier")
     frontier_section = _run_frontier(
         config,
-        portfolio,
+        gains,
         weekly_10y,
         freq_10y,
         bounds,
@@ -655,7 +673,7 @@ def run_analysis(
         tickers,
         isin_by_ticker,
         cash_yields,
-        lambda key: _ticker_for_key(configured, key, ticker_by_isin, diagnostics),
+        ticker_for_key,
         diagnostics,
     )
 
@@ -912,16 +930,20 @@ def run_lookthrough(
 
 
 def infer_configuration(
-    config: AppConfig, portfolio_path: str | Path, diagnostics: Diagnostics
+    config: AppConfig,
+    portfolio_path: str | Path,
+    diagnostics: Diagnostics,
+    as_of: date | None = None,
 ) -> tuple[Portfolio, AppConfig]:
     """Read the portfolio and complete ``config`` with what its file implies.
 
     Returns the raw portfolio and the configuration with an inferred entry for
     every fund ``config`` does not describe (see
-    :func:`insidefolio.portfolio.infer.complete_config`).
+    :func:`insidefolio.portfolio.infer.complete_config`). A position without
+    a value gets the one of ``as_of`` (default: the extraction date, else today).
     """
     raw = load_portfolio(portfolio_path)
-    raw = _value_from_market(raw, config, diagnostics)
+    raw = _value_from_market(raw, config, diagnostics, as_of)
     resolver = IsinResolver(
         config.sources.openfigi,
         overrides_from_config(config),
@@ -941,7 +963,9 @@ def infer_configuration(
     return raw, complete_config(config, raw, resolver, diagnostics, facts=facts, listed=listed)
 
 
-def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnostics) -> Portfolio:
+def _value_from_market(
+    raw: Portfolio, config: AppConfig, diagnostics: Diagnostics, as_of: date | None = None
+) -> Portfolio:
     """Give a value to the positions that come without one.
 
     A portfolio typed into the web page has a quantity and an average cost but
@@ -949,8 +973,10 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
     (see :func:`_last_price_in_eur`); a bond, which has no such price here, is
     worth its nominal at its average cost (a price per 100). A fund with no
     price, or with a price that cannot be converted to euro, is valued at
-    cost, with a warning. Positions that already have a value, or no average
-    cost, are left as they are.
+    cost, with a warning. The cost is in the currency of the line, and is
+    converted at the rate of the analysis date; without a rate the position has
+    no value in euro and is left out. Positions that already have a value, or
+    no average cost, are left as they are.
     """
     unvalued = [p for p in raw.positions if p.value <= 0 and p.quantity > 0 and p.average_cost]
     if not unvalued:
@@ -977,8 +1003,9 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
             to_resolve.append(p.isin)
     tickers.update({i: t for i, t in resolver.resolve_many(to_resolve).items() if t})
 
-    as_of = raw.extraction_date.date() if raw.extraction_date else date.today()
+    as_of = _resolve_as_of(as_of, raw)
     last: dict[str, _Quote | None] = {}
+    fetcher: SeriesFetcher | None = None
     if tickers:
         isin_by_ticker = {t: i for i, t in tickers.items()}
         instruments = {
@@ -991,14 +1018,32 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
         last = {i: _last_price_in_eur(fetcher, t, overrides) for i, t in tickers.items()}
 
     valued: dict[str, Position] = {}
+    left: list[Position] = []
     for p in unvalued:
         cost = float(p.average_cost or 0.0)
         is_bond = p.isin not in tickers and (
             p.isin in config.bond_isins or is_bond_like(p.name) or p.isin in resolver.bonds
         )
         quote = last.get(p.isin)
+        rate: float | None = 1.0
+        if p.currency != "EUR" and (is_bond or quote is None or not quote.eur):
+            if fetcher is None:
+                fetcher = _build_sources(config, [], {}, as_of, Diagnostics())
+            rate = _eur_per_unit(fetcher, p.currency, as_of)
+        if rate is None:
+            left.append(p)
+            diagnostics.warn(
+                "position_without_value",
+                f"{p.name} ({p.isin}): the file gives no market value, its average cost is in"
+                f" {p.currency} and there is no exchange rate to convert it to euro, so it is"
+                " left out; add its `market_value` in euro to include it",
+                isin=p.isin,
+                name=p.name,
+                currency=p.currency,
+            )
+            continue
         if is_bond:
-            value, price = round(p.quantity * cost / 100.0, 2), cost
+            value, price = round(p.quantity * cost * rate / 100.0, 2), cost
             diagnostics.info(
                 "bond_valued_at_cost",
                 f"{p.name} ({p.isin}): valued at its average cost, EUR {value:,.2f}; "
@@ -1010,7 +1055,7 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
         elif quote is not None and quote.eur is not None and quote.eur > 0:
             value, price = round(p.quantity * quote.eur, 2), quote.eur
         elif quote is not None:
-            value, price = round(p.quantity * cost, 2), cost
+            value, price = round(p.quantity * cost * rate, 2), cost
             shown = quote.currency or "unknown"
             diagnostics.warn(
                 "fund_valued_at_cost_fx",
@@ -1022,7 +1067,7 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
                 currency=shown,
             )
         else:
-            value, price = round(p.quantity * cost, 2), cost
+            value, price = round(p.quantity * cost * rate, 2), cost
             diagnostics.warn(
                 "fund_valued_at_cost",
                 f"{p.name} ({p.isin}): no market price found, so it is valued at its "
@@ -1032,7 +1077,12 @@ def _value_from_market(raw: Portfolio, config: AppConfig, diagnostics: Diagnosti
                 value=f"{value:,.2f}",
             )
         valued[p.isin] = p.model_copy(update={"value": value, "price": price})
-    positions = tuple(valued.get(p.isin, p) for p in raw.positions)
+    positions = tuple(valued.get(p.isin, p) for p in raw.positions if p not in left)
+    if not positions:
+        raise ValueError(
+            "no position has a value in euro: add the `market_value` of "
+            + ", ".join(f"{p.name} ({p.isin}, {p.currency})" for p in left)
+        )
     return raw.model_copy(
         update={
             "positions": positions,
@@ -1422,7 +1472,15 @@ def _build_sources(
     diagnostics: Diagnostics,
 ) -> SeriesFetcher:
     """The price fetcher of the run; :meth:`SeriesFetcher.get_eur` gives
-    every series in euro, converted once from the currency it was served in."""
+    every series in euro, converted once from the currency it was served in.
+    With ``as_of`` in the past, prices and rates stop there."""
+    last_day = as_of if as_of < date.today() else None
+
+    def known(rate: Callable[[Interval], pd.Series | None], interval: Interval) -> pd.Series | None:
+        if last_day is None:
+            return rate(interval)
+        return up_to(valid_rate(rate("1d")), last_day, "max", interval)
+
     alternatives = {
         t: config.instruments[isin_by_ticker[t]].ticker_alternatives
         for t in tickers
@@ -1437,29 +1495,37 @@ def _build_sources(
     }
     yahoo = YahooProvider(diagnostics=diagnostics, alternatives=alternatives, stocks=stocks)
     funds = set(isin_by_ticker) - stocks
-    justetf = JustEtfProvider(diagnostics=diagnostics, today=as_of) if funds else None
+    justetf = JustEtfProvider(diagnostics=diagnostics) if funds else None
     ecb = None
     if config.sources.fx_from_ecb:
         cache = Path(config.model.lookthrough.holdings_dir) / "eurusd.csv"
         ecb = EcbFxProvider(diagnostics=diagnostics, cache_file=cache)
         ecb.start()  # slow download: overlap it with the price fetches
     sources = config.sources.etf_price_sources if funds else ("yahoo",)
+    cache_dir = config.sources.price_cache_dir
     return SeriesFetcher(
         sources=sources,
         yahoo=yahoo,
         justetf=justetf,
+        cache=SeriesCache(
+            None if cache_dir is None else Path(cache_dir), config.sources.price_cache_days
+        ),
         isin_by_ticker=isin_by_ticker,
         yahoo_only=stocks,
         stocks=stocks,
         spike_threshold=config.model.spike_threshold,
         diagnostics=diagnostics,
         to_eur=eur_converter(
-            lambda interval: eurusd(interval, ecb, yahoo, diagnostics),
+            lambda interval: known(lambda i: eurusd(i, ecb, yahoo, diagnostics), interval),
             config.sources.ticker_currency_overrides,
             diagnostics,
             enabled=config.model.proxies_in_eur,
-            cross_rate=lambda currency, interval: _yahoo_rate(yahoo, currency, interval),
+            cross_rate=lambda currency, interval: known(
+                lambda i: _yahoo_rate(yahoo, currency, i), interval
+            ),
         ),
+        last_day=last_day,
+        alternatives=alternatives,
     )
 
 
@@ -1539,6 +1605,68 @@ def _yahoo_rate(yahoo: YahooProvider, currency: str, interval: Interval) -> pd.S
     """Yahoo's ``EUR<currency>=X`` (units of ``currency`` per euro), as served."""
     found = yahoo.fetch(yahoo_rate_symbol(currency), "max", interval)
     return None if found is None or len(found.series) == 0 else found.series
+
+
+def _eur_per_unit(fetcher: SeriesFetcher, currency: str, as_of: date) -> float | None:
+    """What one unit of ``currency`` is worth in euro on ``as_of``; ``None``
+    without a rate."""
+    if currency == "EUR":
+        return 1.0
+    if fetcher.to_eur is None:
+        return None
+    one = pd.Series([1.0], index=pd.DatetimeIndex([pd.Timestamp(as_of)]))
+    found = PriceSeries(one, symbol=currency, source="yahoo", currency=currency)
+    converted = fetcher.to_eur(found, "1d", strict=True)
+    if converted is None or len(converted) == 0 or not _is_price(float(converted.iloc[-1])):
+        return None
+    return float(converted.iloc[-1])
+
+
+def _gains(
+    portfolio: Portfolio,
+    isin_by_ticker: Mapping[str, str],
+    fetcher: SeriesFetcher,
+    as_of: date,
+    diagnostics: Diagnostics,
+) -> dict[str, float]:
+    """The gain per euro of each fund and stock, ticker-keyed. The average cost
+    of a line in another currency is converted at the rate of ``as_of``, as the
+    file does not say when it was bought; without a rate its gain is not known
+    and counts as zero, with a warning."""
+    rates = {c: _eur_per_unit(fetcher, c, as_of) for c in {p.currency for p in portfolio.funds}}
+    for p in portfolio.funds:
+        if p.average_cost and rates[p.currency] is None:
+            diagnostics.warn(
+                "cost_not_converted",
+                f"{p.name} ({p.isin}): its average cost is in {p.currency} and there is no"
+                " exchange rate to convert it to euro, so the tax on selling it is counted as"
+                " zero",
+                isin=p.isin,
+                name=p.name,
+                currency=p.currency,
+            )
+    return position_gains(portfolio, isin_by_ticker, rates)
+
+
+def _nominal_rates(
+    portfolio: Portfolio,
+    config: AppConfig,
+    by_hand: Collection[str],
+    fetcher: SeriesFetcher,
+    as_of: date,
+) -> dict[str, float | None]:
+    """What one unit of its nominal is worth in euro, for each bond in another
+    currency described under ``bonds:``. The nominal of an inferred bond comes
+    from its value, so it is in euro already."""
+    lines = {p.isin: p.currency for p in portfolio.bonds}
+    out: dict[str, float | None] = {}
+    for bond in config.bonds:
+        if bond.isin not in by_hand or bond.isin not in lines:
+            continue
+        currency = bond.currency if bond.currency != "EUR" else lines[bond.isin]
+        if currency != "EUR":
+            out[bond.isin] = _eur_per_unit(fetcher, currency, as_of)
+    return out
 
 
 def _unshrunk(config: AppConfig, cash_like: Iterable[str]) -> frozenset[str]:
@@ -1658,16 +1786,25 @@ def _reconcile_bonds(
     default_vol: float,
     risk_free_rate: float,
     diagnostics: Diagnostics,
+    nominal_rates: Mapping[str, float | None] | None = None,
 ) -> list[ReconciledBond]:
+    """The bonds held, with their yield and duration. These compare the value
+    with the nominal, so they are worked out in the currency of the nominal:
+    ``nominal_rates`` has its worth in euro (``None``: not known) for the bonds
+    where it is not the euro."""
     out: list[ReconciledBond] = []
     settled = settlement_date(as_of)  # MOT prices settle T+2 (TARGET calendar)
     for bond_cfg in config.bonds:
         value = bond_vals.get(bond_cfg.isin)
         if value is None:
             continue
+        rate = (nominal_rates or {}).get(bond_cfg.isin, 1.0)
+        paid = value if rate is None else value / rate
         ytm: float | None
         try:
-            ytm = yield_to_maturity(bond_cfg, value, settled)
+            if rate is None:
+                raise ValueError(f"no exchange rate for the nominal of {bond_cfg.isin}")
+            ytm = yield_to_maturity(bond_cfg, paid, settled)
         except ValueError:
             ytm = None
             diagnostics.warn(
@@ -1684,7 +1821,7 @@ def _reconcile_bonds(
         if duration is None:
             usable = ytm is not None and ytm > _DURATION_MIN_YIELD
             duration = modified_duration(
-                bond_cfg, value, settled, rate=ytm if usable else risk_free_rate
+                bond_cfg, paid, settled, rate=ytm if usable else risk_free_rate
             )
         vol = bond_cfg.annual_vol if bond_cfg.annual_vol is not None else default_vol
         out.append(
@@ -1797,6 +1934,7 @@ def _run_factors(
     isin_by_ticker: dict[str, str],
     values: dict[str, float],
     cash_like: set[str],
+    diagnostics: Diagnostics | None = None,
 ) -> dict[str, float]:
     """Factor betas (legacy ``run_factor_exposure``).
 
@@ -1822,7 +1960,9 @@ def _run_factors(
     market_returns = _weekly_log_returns(fetcher.get_eur(factors_cfg.market_proxy, "3y", "1wk"))
     if market_returns is None:
         return {}
-    return factor_betas(asset_returns, factor_returns, market_returns, values, cash_like)
+    return factor_betas(
+        asset_returns, factor_returns, market_returns, values, cash_like, diagnostics
+    )
 
 
 def _stress_candidates(
@@ -1874,8 +2014,14 @@ def _run_stress(
     cash_like: set[str],
     diagnostics: Diagnostics,
     total_value: float,
+    ticker_for_key: Callable[[str], str | None],
 ) -> StressSection:
     stress_cfg = config.model.stress
+    # the extra shocks may name a position by ISIN or bare ticker
+    parametric_scenarios = [
+        s.model_copy(update={"extra": {ticker_for_key(k) or k: v for k, v in s.extra.items()}})
+        for s in stress_cfg.parametric
+    ]
     candidates = {
         t: _stress_candidates(t, fetcher, proxies.get(t), fallbacks.get(t))
         for t in tickers
@@ -1893,7 +2039,7 @@ def _run_stress(
     )
 
     factor_sensitivities: dict[str, FactorSensitivities] = {}
-    for scenario in stress_cfg.parametric:
+    for scenario in parametric_scenarios:
         if scenario.factor is None:
             continue
         factor_sensitivities[scenario.name] = estimate_factor_sensitivities(
@@ -1920,7 +2066,7 @@ def _run_stress(
         stress_cfg.min_coverage,
     )
     parametric = run_parametric(
-        stress_cfg.parametric,
+        parametric_scenarios,
         betas,
         values,
         bond_vals,
@@ -1977,12 +2123,18 @@ def _run_montecarlo(
     cash_yields: dict[str, float],
     as_of: date,
     diagnostics: Diagnostics,
-) -> MonteCarloSection:
+) -> MonteCarloSection | None:
+    """The simulations; ``None``, with a warning, when the prices cover fewer
+    than two complete months."""
     mc = config.model.monte_carlo
 
     def fetch_monthly(ticker: str, period: Period, interval: Interval) -> pd.Series | None:
         del interval
-        return fetcher.get_eur(ticker, period=period, interval="1mo")
+        monthly = fetcher.get_eur(ticker, period=period, interval="1mo")
+        if monthly is not None and len(monthly):
+            return monthly
+        # that request failed: the daily prices, already here, hold the same months
+        return cut_and_resample(fetcher.get_eur(ticker, "max", "1d"), period, "1mo")
 
     panel, _sources = build_extended_panel(
         list(tickers),
@@ -1994,21 +2146,26 @@ def _run_montecarlo(
         use_extension=config.model.proxy_extension,
         diagnostics=diagnostics,
     )
-    if panel is None:
-        raise RuntimeError("No monthly price history available for the Monte Carlo estimation")
-    panel = panel[list(tickers)]
-
-    params = estimate_parameters(
-        panel,
-        values,
-        cash_like_yields=cash_yields,
-        min_months=mc.min_months,
-        mu_cap=mc.mu_cap,
-        mu_floor=mc.mu_floor,
-        mu_default=mc.mu_default,
-        mu_discount=mc.mu_discount,
-        as_of=as_of,
-    )
+    try:
+        if panel is None or not set(tickers) <= set(panel.columns):
+            raise NotEnoughHistoryError("no monthly prices")
+        params = estimate_parameters(
+            panel[list(tickers)],
+            values,
+            cash_like_yields=cash_yields,
+            min_months=mc.min_months,
+            mu_cap=mc.mu_cap,
+            mu_floor=mc.mu_floor,
+            mu_default=mc.mu_default,
+            mu_discount=mc.mu_discount,
+            as_of=as_of,
+        )
+    except NotEnoughHistoryError:
+        diagnostics.warn(
+            "monte_carlo_skipped",
+            "Monte Carlo simulations not run: the prices cover fewer than two complete months.",
+        )
+        return None
     fixed_income_value = sum(bond_vals.values())
     fi_return = _fixed_income_rates(
         bonds, mc.horizon_years, mc.steps_per_year, config.model.risk_free_rate
@@ -2035,27 +2192,36 @@ def _run_montecarlo(
     )
     candidates = [fetcher.get_eur(name, "max", "1mo") for name in mc.market_history_proxies]
     market_rets = market_history(candidates, as_of=as_of)
-    if market_rets is None:
-        diagnostics.warn(
-            "mc_bootstrap_portfolio_history",
-            "No long market proxy: the bootstrap uses the portfolio's own common history.",
+    trajectories = {"gbm": traj_gbm}
+    try:
+        trajectories["bootstrap"] = simulate_bootstrap(
+            equity_value,
+            fixed_income_value,
+            params.portfolio_returns,
+            fi_return,
+            fi_vol,
+            mc.contribution,
+            params.mu_portfolio,
+            params.sigma_portfolio,
+            market_rets,
+            n_simulations=mc.n_simulations,
+            block=mc.block,
+            seed=mc.seed + 1,
+            **common,
         )
-    traj_bootstrap = simulate_bootstrap(
-        equity_value,
-        fixed_income_value,
-        params.portfolio_returns,
-        fi_return,
-        fi_vol,
-        mc.contribution,
-        params.mu_portfolio,
-        params.sigma_portfolio,
-        market_rets,
-        n_simulations=mc.n_simulations,
-        block=mc.block,
-        seed=mc.seed + 1,
-        **common,
-    )
-    traj_multivariate = simulate_multivariate(
+        if market_rets is None:
+            diagnostics.warn(
+                "mc_bootstrap_portfolio_history",
+                "No long market proxy: the bootstrap uses the portfolio's own common history.",
+            )
+    except NotEnoughHistoryError:
+        diagnostics.warn(
+            "mc_bootstrap_skipped",
+            f"Block bootstrap not run: it draws blocks of {mc.block} months, and neither the"
+            " portfolio nor a market index has enough of them.",
+            block=mc.block,
+        )
+    trajectories["multivariate"] = simulate_multivariate(
         equity_value,
         fixed_income_value,
         params,
@@ -2072,11 +2238,7 @@ def _run_montecarlo(
     # The total-minus-positions difference (accrued, CSV rounding) is kept
     # constant in every path, not treated as spendable cash (v4.10).
     residual = total_value - equity_value - fixed_income_value
-    trajectories = {
-        "gbm": traj_gbm + residual,
-        "bootstrap": traj_bootstrap + residual,
-        "multivariate": traj_multivariate + residual,
-    }
+    trajectories = {method: paths + residual for method, paths in trajectories.items()}
     summaries = {
         method: summarise(
             traj,
@@ -2115,7 +2277,7 @@ def _scenario_by_ticker(
 
 def _run_tax_aware_mv(
     config: AppConfig,
-    portfolio: Portfolio,
+    gains: Mapping[str, float],
     weekly_10y: pd.DataFrame,
     freq_10y: int,
     bounds: dict[str, tuple[float, float]],
@@ -2126,9 +2288,7 @@ def _run_tax_aware_mv(
     diagnostics: Diagnostics,
 ) -> TaxAwareSection | None:
     model = config.model
-    isins = {t: isin_by_ticker[t] for t in tickers}
-    gains = position_gains(portfolio, isins)
-    rates = tax_rates(config, isins)
+    rates = tax_rates(config, {t: isin_by_ticker[t] for t in tickers})
     total = sum(values[t] for t in tickers)
     w0 = {t: values[t] / total for t in tickers}
     horizon = model.mv_cost_horizon_years
@@ -2165,7 +2325,7 @@ def _run_tax_aware_mv(
     return TaxAwareSection(
         result=result,
         current_weights=w0,
-        gain_per_euro=gains,
+        gain_per_euro=dict(gains),
         tax_rate=rates,
         tax_due=tax_due,
         turnover=turnover,
@@ -2174,7 +2334,7 @@ def _run_tax_aware_mv(
 
 def _run_frontier(
     config: AppConfig,
-    portfolio: Portfolio,
+    gains: Mapping[str, float],
     weekly_10y: pd.DataFrame,
     freq_10y: int,
     bounds: dict[str, tuple[float, float]],
@@ -2204,9 +2364,7 @@ def _run_frontier(
     bounds_list = [bounds[t] for t in tickers]
     points = frontier.optimal_points(mu, cov, bounds_list, model.risk_free_rate)
 
-    isins = {t: isin_by_ticker[t] for t in tickers}
-    gains = position_gains(portfolio, isins)
-    rates = tax_rates(config, isins)
+    rates = tax_rates(config, {t: isin_by_ticker[t] for t in tickers})
     core = [t for k in config.scenarios.core if (t := ticker_for_key(k)) is not None]
     cash_like_tickers = {t for t in tickers if config.instruments[isin_by_ticker[t]].cash_like}
     scenarios = frontier.generate_scenarios(values, core, cash_like_tickers)

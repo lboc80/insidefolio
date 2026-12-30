@@ -554,7 +554,11 @@ def stress(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
 def monte_carlo(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     p = "sections.monte_carlo."
     mc, cfg = a.monte_carlo, config.model.monte_carlo
-    blocks: list[Block] = _callouts(t, mc.parameters.diagnostics)
+    if mc is None:
+        none = Callout(t(p + "none"), "warning")
+        return _section("monte-carlo", t, [none], i18n="monte_carlo")
+    skipped = [d for d in a.diagnostics if d.code == "mc_bootstrap_skipped"]
+    blocks: list[Block] = _callouts(t, mc.parameters.diagnostics, skipped)
     rebalancing = t(p + f"rebalancing.{cfg.rebalancing or 'none'}")
     blocks.append(
         Paragraph(
@@ -688,6 +692,7 @@ def factors(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     )
     dominant = max(betas, key=lambda k: abs(betas[k]))
     blocks.append(Paragraph(t(p + "reading", factor=dominant, beta=f"{betas[dominant]:+.2f}")))
+    blocks += _callouts(t, [d for d in a.diagnostics if d.code == "factor_beta_excluded"])
     blocks.append(Callout(t(p + "note"), "info"))
     blocks.append(charts.factor_bars(betas, t))
     return _section("factors", t, blocks)

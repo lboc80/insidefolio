@@ -176,6 +176,10 @@ common:
   value_eur: Value (EUR)
 
 diagnostics:
+  mc_bootstrap_skipped: "Block bootstrap not run: it draws blocks of {block} months, and neither the portfolio nor a market index has enough of them."
+  factor_beta_excluded: "Too little history to estimate the beta of {excluded} ({share} of the funds and stocks) to {factors}: counted as 0, so the portfolio beta is pulled towards zero."
+  position_without_value: "{name} ({isin}): the file gives no market value, its average cost is in {currency} and there is no exchange rate to convert it to euro, so it is left out. To include it, add its `market_value` in euro."
+  cost_not_converted: "{name} ({isin}): its average cost is in {currency} and there is no exchange rate to convert it to euro, so the tax on selling it is counted as zero."
   bounds_recomputed: "Without the positions left out the configured bounds cannot be met, so the current weight +- {delta} is used instead."
   fund_without_prices: "{isin} ({name}), EUR {value} ({share} of the portfolio): no usable price history for {ticker}, so it is left out. To include it, set another `ticker:`, `ticker_alternatives:` or a `proxy:` under `instruments:`."
   fund_without_fx_history: "{isin} ({name}), EUR {value} ({share} of the portfolio): the prices of {ticker} are in {currency} and the exchange rate covers only {days} days of them ({needed} are needed), so it is left out. To include it, set a listing in another currency (`ticker:`) or a `proxy:` under `instruments:`."
@@ -373,6 +377,7 @@ sections:
     beta: Beta
   monte_carlo:
     title: Monte Carlo
+    none: "Not run: the prices of the positions cover fewer than two complete months."
     summary: simulated projections and tail risk
     parameters: >-
       {years} years, {steps} steps a year, {n} simulations; capital paid in

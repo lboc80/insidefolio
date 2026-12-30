@@ -26,6 +26,7 @@ from insidefolio.fixed_income.settlement import target_holidays
 __all__ = [
     "MonteCarloParameters",
     "MonteCarloSummary",
+    "NotEnoughHistoryError",
     "complete_months",
     "estimate_parameters",
     "market_history",
@@ -35,6 +36,10 @@ __all__ = [
     "simulate_multivariate",
     "summarise",
 ]
+
+
+class NotEnoughHistoryError(ValueError):
+    """The prices cover too few complete months for the estimate asked."""
 
 
 @dataclass(frozen=True)
@@ -103,7 +108,7 @@ def estimate_parameters(
     ``monthly_panel`` must have one column per ticker of ``weights``, in the
     same order (``list(monthly_panel.columns) == list(weights)``). With
     ``as_of`` the month still open is dropped first; fewer than two complete
-    months raise ``ValueError``.
+    months raise :class:`NotEnoughHistoryError`.
     """
     tickers = list(weights)
     if list(monthly_panel.columns) != tickers:
@@ -114,7 +119,7 @@ def estimate_parameters(
     if as_of is not None:
         monthly_panel = complete_months(monthly_panel, as_of)
         if len(monthly_panel) < 2:
-            raise ValueError("Fewer than two complete months for the simulations")
+            raise NotEnoughHistoryError("Fewer than two complete months for the simulations")
     raw_weights = np.array([weights[t] for t in tickers], dtype=float)
     raw_weights = raw_weights / raw_weights.sum()
 
@@ -392,7 +397,7 @@ def simulate_bootstrap(
         base = np.asarray(portfolio_returns, dtype=float)
 
     if len(base) < block:
-        raise ValueError(f"History too short for the bootstrap ({len(base)} months)")
+        raise NotEnoughHistoryError(f"History too short for the bootstrap ({len(base)} months)")
 
     n_blocks = int(np.ceil(n / block))
     max_start = len(base) - block
