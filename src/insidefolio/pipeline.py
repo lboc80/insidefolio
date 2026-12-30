@@ -1525,6 +1525,7 @@ def _build_sources(
             ),
         ),
         last_day=last_day,
+        alternatives=alternatives,
     )
 
 

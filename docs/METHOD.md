@@ -350,12 +350,16 @@ the quantity times the file's price, which may be rounded: every section uses
 the same amount.
 
 With an analysis date in the past, prices and rates stop there: weekly and
-monthly bars are rebuilt from the daily ones up to that day. The disk cache
-(`sources.price_cache_dir`) keeps the whole series, so it serves any date.
+monthly bars are rebuilt from the daily ones up to that day. Later prices are
+dropped before any repair, so a jump is judged only by what was known on the
+date: one that reverts afterwards stays as quoted. A price source with nothing
+up to that day gives way to the next one.
 
-The disk cache keeps the currency with each series, and a stock's prices as
-served, repaired when they are read. A Yahoo entry written by an earlier version
-is fetched again.
+The disk cache (`sources.price_cache_dir`) keeps the whole series of each
+source, as served and with its currency; cuts and repairs are made when it is
+read. It therefore serves any date and any `model.spike_threshold`. Failures are
+not kept on disk: a fund the first source does not have is asked again at every
+run. A Yahoo entry written by an earlier version is fetched again.
 
 `model.proxies_in_eur: false` turns the whole conversion off: every series is
 then used as quoted, as the legacy script did for the funds' own series. The

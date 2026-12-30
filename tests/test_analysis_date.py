@@ -132,3 +132,40 @@ def test_a_cached_series_of_a_source_no_longer_used_is_asked_again(tmp_path: Pat
         fetcher = _sources(_cached(tmp_path), date.today())
         fetcher.get_eur(quick.FUND_TICKER)
     assert fetcher.price_source_by_ticker[quick.FUND_TICKER].startswith("Yahoo")
+
+
+def test_a_cached_listing_follows_the_configured_alternatives(tmp_path: Path) -> None:
+    # the fund has no price of its own: each configuration names another listing
+    prices = {"XXX.MI": quick.walk(5, last=50.0), "YYY.MI": quick.walk(6, last=30.0)}
+
+    def last(alternative: str) -> tuple[float, int]:
+        cfg = _cached(tmp_path)
+        fund = cfg.instruments[quick.FUND].model_copy(update={"ticker_alternatives": [alternative]})
+        cfg = cfg.model_copy(update={"instruments": {**cfg.instruments, quick.FUND: fund}})
+        with activate(source := quick.yahoo(prices), FakeHttp()):
+            found = _sources(cfg, date.today()).get_eur(quick.FUND_TICKER)
+        assert found is not None
+        return float(found.iloc[-1]), len(source.calls)
+
+    assert last("XXX.MI")[0] == pytest.approx(50.0)
+    assert last("YYY.MI")[0] == pytest.approx(30.0)
+    assert last("XXX.MI") == (pytest.approx(50.0), 0)  # still there, not asked again
+
+
+def test_a_stock_does_not_read_the_listing_cached_for_a_fund(tmp_path: Path) -> None:
+    # the same symbol on another exchange is the same fund, but maybe another company
+    ticker, elsewhere = "ABC.MI", "ABC.DE"
+
+    def found(security_type: str | None) -> pd.Series | None:
+        cfg = _cached(tmp_path)
+        instrument = cfg.instruments[quick.STOCK].model_copy(
+            update={"ticker": ticker, "security_type": security_type}
+        )
+        cfg = cfg.model_copy(update={"instruments": {quick.STOCK: instrument}})
+        with activate(quick.yahoo({elsewhere: quick.walk(7)}), FakeHttp()):
+            isins = {ticker: quick.STOCK}
+            sources = _build_sources(cfg, [ticker], isins, date.today(), Diagnostics())
+            return sources.get_eur(ticker)
+
+    assert found(None) is not None
+    assert found("common_stock") is None
