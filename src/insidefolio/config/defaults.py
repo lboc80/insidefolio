@@ -34,6 +34,7 @@ BOUNDS_DELTA = 0.05
 # --- money-market funds (cash_like instruments)
 MONEY_MARKET_WINDOW_DAYS = 91
 MONEY_MARKET_FIXED_WEIGHT = True
+MONEY_MARKET_SHRINKAGE = False
 
 # --- taxes (capital gains on funds) and the tax-aware mean-variance
 TAX_DEFAULT_RATE = 0.26

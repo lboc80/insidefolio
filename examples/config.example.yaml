@@ -228,6 +228,7 @@ model:
   bounds_delta: 0.05
   money_market_window_days: 91        # window of the measured yield of cash_like funds
   money_market_fixed_weight: true     # cash_like funds keep their current weight in every optimiser
+  money_market_shrinkage: false       # true: cash_like funds join the Ledoit-Wolf shrinkage (before 0.3.1)
   tax_default_rate: 0.26              # capital-gains rate of funds without their own tax_rate
   mv_tax_cost: true                   # also run the mean-variance net of the tax cost of selling
   mv_cost_horizon_years: 10           # the tax paid once is spread over this many years

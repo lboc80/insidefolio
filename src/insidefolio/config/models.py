@@ -472,6 +472,9 @@ class ModelConfig(_Model):
     """Window (calendar days) over which a money-market fund's yield is measured."""
     money_market_fixed_weight: bool = d.MONEY_MARKET_FIXED_WEIGHT
     """Keep ``cash_like`` instruments at their current weight in every optimiser."""
+    money_market_shrinkage: bool = d.MONEY_MARKET_SHRINKAGE
+    """Shrink the variance of ``cash_like`` instruments towards the average of
+    the other funds too, as versions before 0.3.1 did."""
     tax_default_rate: float = d.TAX_DEFAULT_RATE
     """Capital-gains rate for funds without their own ``tax_rate``."""
     mv_tax_cost: bool = d.MV_TAX_COST

@@ -15,7 +15,7 @@ classified.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from math import isfinite
@@ -478,6 +478,7 @@ def run_analysis(
     ]
 
     cash_yields = _money_market_yields(config, fetcher, cash_like_tickers, diagnostics)
+    unshrunk = _unshrunk(config, cash_like_tickers)
 
     stage("Mean-variance optimisation")
     mv = mean_variance.optimise(
@@ -492,6 +493,7 @@ def run_analysis(
         mu_cap=model.mu_cap,
         mu_discount=model.mu_discount,
         cash_like_yields=cash_yields,
+        unshrunk=unshrunk,
     )
     mv_blend = blend_with_fixed_income(
         mv.expected_return,
@@ -575,6 +577,7 @@ def run_analysis(
         prior_mode=bl_cfg.prior,
         benchmark=benchmark_ticker,
         omega_method=bl_cfg.omega_method,
+        unshrunk=unshrunk,
     )
     bl_blend = blend_with_fixed_income(
         bl.expected_return,
@@ -586,7 +589,7 @@ def run_analysis(
     )
 
     stage("Decomposing risk")
-    cov_full = ledoit_wolf(weekly_full, freq_full)
+    cov_full = ledoit_wolf(weekly_full, freq_full, unshrunk)
     decomp_df, port_vol, weights_arr, asset_vols = decompose(cov_full, values)
     diversification = diversification_metrics(decomp_df, weights_arr, asset_vols, port_vol)
     bond_eff = bond_effect(port_vol, equity_share, fi_positions, total_value)
@@ -1538,6 +1541,11 @@ def _yahoo_rate(yahoo: YahooProvider, currency: str, interval: Interval) -> pd.S
     return None if found is None or len(found.series) == 0 else found.series
 
 
+def _unshrunk(config: AppConfig, cash_like: Iterable[str]) -> frozenset[str]:
+    """The money-market funds the covariance leaves out of its shrinkage."""
+    return frozenset() if config.model.money_market_shrinkage else frozenset(cash_like)
+
+
 def _money_market_yields(
     config: AppConfig,
     fetcher: SeriesFetcher,
@@ -2141,6 +2149,7 @@ def _run_tax_aware_mv(
             mu_cap=model.mu_cap,
             mu_discount=model.mu_discount,
             cash_like_yields=cash_yields,
+            unshrunk=_unshrunk(config, cash_yields),
         )
     except Exception as exc:  # the legacy reports and carries on
         diagnostics.warn(
@@ -2187,6 +2196,7 @@ def _run_frontier(
         cap=model.mu_cap,
         discount=model.mu_discount,
         cash_like_yields=cash_yields,
+        unshrunk=_unshrunk(config, cash_yields),
     )
     total = sum(values[t] for t in tickers)
     current_weights = np.array([values[t] / total for t in tickers])
