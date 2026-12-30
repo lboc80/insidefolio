@@ -153,16 +153,9 @@ def black_litterman(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> S
         [t(p + "mean_variance"), *_performance(a.mean_variance_blend)],
         [t(p + "black_litterman"), *_performance(a.black_litterman_blend)],
     ]
-    taxed = a.mean_variance_net_of_tax
-    if taxed is not None:
-        performance.append(
-            [
-                t(p + "net_of_tax"),
-                _pct(taxed.result.expected_return, 2),
-                _pct(taxed.result.expected_vol, 2),
-                _num(taxed.result.sharpe),
-            ]
-        )
+    taxed, taxed_blend = a.mean_variance_net_of_tax, a.mean_variance_net_of_tax_blend
+    if taxed_blend is not None:
+        performance.append([t(p + "net_of_tax"), *_performance(taxed_blend)])
     blocks.append(
         table(
             [

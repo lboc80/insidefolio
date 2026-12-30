@@ -77,6 +77,31 @@ def test_allocation_totals_and_values(analysis: Any, example_config: AppConfig) 
     assert set(held) == set(analysis.tickers)
 
 
+def test_every_performance_row_includes_the_fixed_income(
+    analysis: Any,  # noqa: F811
+    example_config: AppConfig,
+) -> None:
+    """The table is about the whole portfolio, so its rows can be compared: the
+    after-tax one once showed the funds alone."""
+    bl = sections.black_litterman(analysis, example_config, Translator("en"))
+    performance = tables(bl)["Expected performance (funds and stocks blended with fixed income)"]
+    net = analysis.mean_variance_net_of_tax.result
+    (bond,) = analysis.bonds
+    funds, bonds = (
+        sum(v.values()) / analysis.total_value for v in (analysis.values, analysis.bond_values)
+    )
+    ret = funds * net.expected_return + bonds * bond.ytm
+    vol = ((funds * net.expected_vol) ** 2 + (bonds * bond.vol) ** 2) ** 0.5
+    sharpe = (ret - example_config.model.risk_free_rate) / vol
+    assert performance.rows[2].cells == (
+        "Mean-Variance net of tax",
+        f"{ret:.2%}",
+        f"{vol:.2%}",
+        f"{sharpe:.2f}",
+    )
+    assert f"{vol:.2%}" != f"{net.expected_vol:.2%}"
+
+
 def test_risk_flags_the_amplifiers(analysis: Any, example_config: AppConfig) -> None:  # noqa: F811
     risk = sections.risk(analysis, example_config, Translator("en"))
     contributions = tables(risk)["Contribution of each position to volatility"]
