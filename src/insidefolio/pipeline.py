@@ -282,6 +282,7 @@ class PortfolioAnalysis:
     mean_variance: MeanVarianceResult
     mean_variance_blend: BlendResult
     mean_variance_net_of_tax: TaxAwareSection | None
+    mean_variance_net_of_tax_blend: BlendResult | None
     black_litterman: BlackLittermanResult
     black_litterman_blend: BlendResult
     risk_decomposition: pd.DataFrame
@@ -515,6 +516,16 @@ def run_analysis(
             cash_yields,
             diagnostics,
         )
+    mv_net_blend = None
+    if mv_net is not None:
+        mv_net_blend = blend_with_fixed_income(
+            mv_net.result.expected_return,
+            mv_net.result.expected_vol,
+            equity_share,
+            fi_positions,
+            total_value,
+            model.risk_free_rate,
+        )
 
     stage("Black-Litterman optimisation")
     last_prices = {
@@ -669,6 +680,7 @@ def run_analysis(
         mean_variance=mv,
         mean_variance_blend=mv_blend,
         mean_variance_net_of_tax=mv_net,
+        mean_variance_net_of_tax_blend=mv_net_blend,
         black_litterman=bl,
         black_litterman_blend=bl_blend,
         risk_decomposition=decomp_df,
