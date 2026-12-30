@@ -74,6 +74,17 @@ def test_a_portfolio_with_no_value_in_euro_says_what_is_missing(tmp_path: Path) 
         quick.analyse(path, quick.config(tmp_path, bonds=[_bond()]), quick.yahoo(quick.series()))
 
 
+def test_a_dollar_bond_without_a_rate_keeps_its_value_not_a_wrong_yield(tmp_path: Path) -> None:
+    # 8,000 euro against 10,000 dollars of nominal: no yield can be read from that
+    path = quick.write(tmp_path, OTHER, quick.line(BOND, 8000.0, 10_000, 98.0, currency="USD"))
+    cfg = quick.config(tmp_path, bonds=[_bond(currency="USD")])
+    result = quick.analyse(path, cfg, quick.yahoo(quick.series()))
+    [bond] = result.bonds
+    assert bond.market_value == pytest.approx(8000.0) and bond.ytm is None
+    [note] = [d for d in result.diagnostics if d.code == "bond_ytm_unavailable"]
+    assert note.context["isin"] == BOND
+
+
 # ---------------------------------------------------------------------- tax
 def _held(currency: str) -> Portfolio:
     share = Position(

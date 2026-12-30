@@ -189,6 +189,13 @@ def test_a_ticker_moved_to_another_isin_does_not_read_the_old_fund(tmp_path: Pat
     assert prices(fetcher(yahoo, justetf, folder=tmp_path, isin=other)) == [30.0] * 9
 
 
+def test_a_fund_known_only_by_its_isin_is_asked_to_justetf() -> None:
+    unmapped = "IE0000000017"
+    yahoo, justetf = Source("yahoo"), Source("justetf", **{unmapped: daily([30.0] * 9)})
+    assert prices(fetcher(yahoo, justetf), unmapped) == [30.0] * 9
+    assert justetf.calls == [(unmapped, "max", "1d")] and not yahoo.calls
+
+
 # ------------------------------------------- the cache and the spike threshold
 @pytest.mark.parametrize(
     ("before", "after", "expected"),
