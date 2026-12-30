@@ -125,8 +125,7 @@ class SeriesFetcher:
         alternatives: Mapping[str, Sequence[str]] | None = None,
     ) -> None:
         self.sources = list(sources)
-        #: The last day to return (an analysis date in the past); ``None``: no limit.
-        self.last_day = last_day
+        self._last_day = last_day
         #: Converts a fetched series to euro; ``None`` leaves every series as fetched.
         self.to_eur = to_eur
         self.yahoo = yahoo
@@ -151,6 +150,16 @@ class SeriesFetcher:
         self._scale: dict[str, pd.Series | None] = {}
         #: The series of this run, cut at ``last_day`` and repaired.
         self._ready: dict[tuple[str, Period, Interval], PriceSeries | None] = {}
+
+    @property
+    def last_day(self) -> date | None:
+        """The last day to return (an analysis date in the past); ``None``: no limit.
+
+        Fixed, because the repairs kept and the rates of ``to_eur`` hold for
+        this day only. Another date needs another fetcher: with the same
+        ``cache`` it downloads nothing again.
+        """
+        return self._last_day
 
     def fetch(
         self, symbol: str, period: Period = "max", interval: Interval = "1d"

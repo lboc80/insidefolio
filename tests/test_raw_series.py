@@ -50,6 +50,7 @@ def fetcher(
     *,
     last_day: date | None = None,
     folder: Path | None = None,
+    cache: SeriesCache | None = None,
     threshold: float | None = 0.08,
     isin: str = ISIN,
 ) -> SeriesFetcher:
@@ -57,7 +58,7 @@ def fetcher(
         ("yahoo",) if justetf is None else ("justetf", "yahoo"),
         yahoo=yahoo,
         justetf=justetf,
-        cache=SeriesCache(folder),
+        cache=SeriesCache(folder) if cache is None else cache,
         isin_by_ticker={ETF: isin},
         yahoo_only={STOCK},
         stocks={STOCK},
@@ -194,6 +195,55 @@ def test_a_fund_known_only_by_its_isin_is_asked_to_justetf() -> None:
     yahoo, justetf = Source("yahoo"), Source("justetf", **{unmapped: daily([30.0] * 9)})
     assert prices(fetcher(yahoo, justetf), unmapped) == [30.0] * 9
     assert justetf.calls == [(unmapped, "max", "1d")] and not yahoo.calls
+
+
+# ------------------------------------------------------- one date per fetcher
+def test_the_date_of_a_fetcher_cannot_change() -> None:
+    source = fetcher(Source("yahoo", ETF_DE=daily(SPIKE)), last_day=date(2024, 1, 3))
+    for other in (None, date(2024, 1, 4)):
+        with pytest.raises(AttributeError):
+            source.last_day = other  # type: ignore[misc]
+    assert source.last_day == date(2024, 1, 3)
+    assert prices(source) == [100.0, 100.0, 120.0]
+
+
+FIRST, SECOND = date(2024, 2, 15), date(2024, 2, 28)
+SERVED = {
+    "spike": (ETF, daily([100.0] * 32 + [130.0] * 3 + [100.0] * 20), None),
+    "scale error": (STOCK, daily([100.0] * 32 + [1.0] * 3 + [100.0] * 20), None),
+    "other source": (ETF, daily([50.0] * 55), daily([70.0] * 40, start="2024-02-20")),
+    "not listed yet": (ETF, daily([50.0] * 40, start="2024-02-20"), None),
+}
+
+
+@pytest.mark.parametrize("name", SERVED)
+@pytest.mark.parametrize(
+    "dates",
+    [(None, FIRST), (FIRST, None), (FIRST, SECOND), (SECOND, FIRST)],
+    ids=["today-past", "past-today", "forward", "back"],
+)
+def test_fetchers_of_two_dates_share_the_downloads_and_nothing_else(
+    dates: tuple[date | None, date | None], name: str
+) -> None:
+    symbol, on_yahoo, on_justetf = SERVED[name]
+
+    def sources() -> tuple[Source, Source]:
+        funds = {} if on_justetf is None else {ISIN: on_justetf}
+        return Source("yahoo", **{symbol.replace(".", "_"): on_yahoo}), Source("justetf", **funds)
+
+    shared, cache = sources(), SeriesCache()
+    seen = []
+    for last_day in dates:
+        one = fetcher(*shared, last_day=last_day, cache=cache)
+        alone = fetcher(*sources(), last_day=last_day)
+        seen.append(prices(one, symbol))
+        assert seen[-1] == prices(alone, symbol)
+        assert list(one.diagnostics) == list(alone.diagnostics)
+        assert one.price_source_by_ticker == alone.price_source_by_ticker
+        assert one.yahoo_symbol_used == alone.yahoo_symbol_used
+    assert seen[0] != seen[1]
+    # the raw series, and the failures, were asked once for both dates
+    assert all(len(source.calls) == len(set(source.calls)) for source in shared)
 
 
 # ------------------------------------------- the cache and the spike threshold

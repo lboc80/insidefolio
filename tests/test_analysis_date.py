@@ -53,9 +53,8 @@ def test_later_prices_and_rates_change_nothing(ticker: str, currency: str, tmp_p
         with activate(quick.yahoo(PRICES, declared), FakeHttp()):
             now = _sources(cfg, THEN).get_eur(ticker, period, interval)
         with activate(quick.yahoo(_until(THEN), declared), FakeHttp()):
-            fetcher = _sources(cfg, THEN)
-            fetcher.last_day = None  # as asked on the day itself
-            then = fetcher.get_eur(ticker, period, interval)
+            # as asked on the day itself: nothing to cut
+            then = _sources(cfg, date.today()).get_eur(ticker, period, interval)
         assert now is not None and then is not None and len(now) > 2
         if period == "5d":  # the slack of a period in days differs, not its prices
             now = now[now.index.isin(then.index)]
