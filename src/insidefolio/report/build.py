@@ -37,6 +37,7 @@ CONCLUSIONS = "conclusions"
 _VALUED_AT_COST = ("fund_valued_at_cost", "fund_valued_at_cost_fx")
 _UP_FRONT = (
     *_VALUED_AT_COST,
+    "cost_not_converted",
     "bounds_recomputed",
     "proxy_by_index",
     "proxy_by_focus",

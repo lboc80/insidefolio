@@ -35,7 +35,8 @@ def factor_betas(
     asset's beta to that factor. A ticker in ``cash_like`` gets beta 0 with no
     diagnostic (legacy's intentional silent case); a ticker absent from
     ``asset_returns``, or whose aligned history has fewer than 30
-    observations, gets beta 0 and is recorded as excluded; a failed
+    observations, gets beta 0 and is recorded as excluded, in one warning for
+    the factors that miss the same tickers; a failed
     least-squares solve (any exception) also falls back to beta 0. The
     portfolio beta is the per-asset betas dot the portfolio weights, in the
     order of ``list(weights)``.
@@ -45,6 +46,7 @@ def factor_betas(
     w = w / w.sum()
 
     beta_port: dict[str, float] = {}
+    missing: dict[tuple[str, ...], list[str]] = {}
     for factor_name, factor_series in factor_returns.items():
         betas: list[float] = []
         excluded: list[str] = []
@@ -72,11 +74,18 @@ def factor_betas(
             except Exception:
                 betas.append(0.0)
         beta_port[factor_name] = float(w @ np.array(betas))
-        if excluded and diagnostics is not None:
+        if excluded:
+            missing.setdefault(tuple(excluded), []).append(factor_name)
+    if diagnostics is not None:
+        for tickers, factors in missing.items():
+            share = f"{sum(w[assets.index(t)] for t in tickers):.1%}"
             diagnostics.warn(
                 "factor_beta_excluded",
-                f"{factor_name}: beta not estimable (set to 0) for {', '.join(excluded)}",
-                factor=factor_name,
-                excluded=excluded,
+                f"Too little history to estimate the beta of {', '.join(tickers)} ({share} of"
+                f" the funds and stocks) to {', '.join(factors)}: counted as 0, so the portfolio"
+                " beta is pulled towards zero.",
+                factors=factors,
+                excluded=list(tickers),
+                share=share,
             )
     return beta_port

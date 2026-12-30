@@ -127,8 +127,8 @@ insidefolio analyze my_portfolio.csv --config my_config.yaml
 | `--out DIR` | Folder for the report files (default: the current folder). |
 | `--sections a,b,3` | Only these sections, by name or number. The conclusions are always included. |
 | `--language en\|it` | Report language (default: the configuration's `report.language`, else English). |
-| `--as-of YYYY-MM-DD` | Analysis date (default: the extraction date of the portfolio file). |
-| `--json FILE` | Also write the full results as JSON. |
+| `--as-of YYYY-MM-DD` | Analysis date (default: the extraction date of the portfolio file). Later prices and exchange rates are not used. |
+| `--json FILE` | Also write the full results as JSON. The figures of the whole portfolio, as in the report, are under `with_fixed_income`; the ones next to it are about funds and stocks alone. |
 | `--check` | Show what is inferred from the portfolio and stop. |
 | `--quiet` | Plain log lines instead of a progress bar. |
 
@@ -319,6 +319,7 @@ An `instruments:` entry of your own always wins over what is inferred.
 ### Bonds
 
 Bonds, government or corporate, need no configuration and no price history.
+They are analysed next to funds and stocks: the portfolio must hold at least one.
 Their coupon, maturity and coupon frequency come from Borsa Italiana when the
 bond trades on MOT or EuroTLX, else from OpenFIGI; the nominal held comes from
 the portfolio file.
@@ -350,6 +351,10 @@ daily `EUR<currency>=X` rate, and pence are divided by 100.
 A price whose currency is not known, or whose rate is missing, is left as it is
 for the returns and never used to value the position, which keeps the value in
 your file; the report says so.
+
+The average cost of a line is in the currency of the line (`currency`), and is
+converted at the rate of the analysis date. A line with no market value and no
+exchange rate is left out.
 
 The currency exposure of a fund is a different matter from its quote currency.
 It comes from:
@@ -442,8 +447,9 @@ flowchart LR
 | Exposure | Opens the funds into companies, countries, sectors and currencies. | [`lookthrough`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/lookthrough) |
 | Report | Builds one document, then renders it as PDF or Markdown. | [`report`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/report) |
 
-The analyses do not depend on each other. A position without enough price
-history is left out before they start, and the report says so.
+No analysis uses the results of another. A position without enough price
+history is left out before they start; when prices are too few for the
+simulations or for a factor beta, the report says so and keeps the rest.
 
 ## Data sources and privacy
 

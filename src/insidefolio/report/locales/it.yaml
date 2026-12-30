@@ -244,6 +244,10 @@ common:
   value_eur: Valore (EUR)
 
 diagnostics:
+  mc_bootstrap_skipped: "Block bootstrap non eseguito: estrae blocchi di {block} mesi, e né il portafoglio né un indice di mercato ne hanno abbastanza."
+  factor_beta_excluded: "Storico troppo breve per stimare il beta di {excluded} ({share} di fondi e azioni) rispetto a {factors}: conta come 0, quindi il beta del portafoglio risulta più vicino a zero."
+  position_without_value: "{name} ({isin}): il file non ne dà il valore di mercato, il prezzo medio di carico è in {currency} e manca il cambio per convertirlo in euro, quindi è esclusa. Per includerla aggiungi il suo `market_value` in euro."
+  cost_not_converted: "{name} ({isin}): il prezzo medio di carico è in {currency} e manca il cambio per convertirlo in euro, quindi l'imposta sulla vendita è contata come zero."
   bounds_recomputed: "Senza i titoli esclusi i limiti configurati non si possono rispettare, quindi si usa il peso attuale +- {delta}."
   fund_without_prices: "{isin} ({name}), EUR {value} ({share} del portafoglio): nessuno storico dei prezzi utilizzabile per {ticker}, quindi è esclusa. Per includerla indica sotto `instruments:` un altro `ticker:`, un `ticker_alternatives:` o un `proxy:`."
   fund_without_fx_history: "{isin} ({name}), EUR {value} ({share} del portafoglio): i prezzi di {ticker} sono in {currency} e il cambio ne copre solo {days} giorni (ne servono {needed}), quindi è esclusa. Per includerla indica sotto `instruments:` una quotazione in un'altra valuta (`ticker:`) o un `proxy:`."
@@ -442,6 +446,7 @@ sections:
     beta: Beta
   monte_carlo:
     title: Monte Carlo
+    none: "Non eseguite: i prezzi delle posizioni coprono meno di due mesi completi."
     summary: proiezioni simulate e rischio di coda
     parameters: >-
       {years} anni, {steps} passi all'anno, {n} simulazioni; capitale versato

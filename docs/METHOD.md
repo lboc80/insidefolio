@@ -349,6 +349,10 @@ typed without a value), and the report says so. The value itself is kept, not
 the quantity times the file's price, which may be rounded: every section uses
 the same amount.
 
+With an analysis date in the past, prices and rates stop there: weekly and
+monthly bars are rebuilt from the daily ones up to that day. The disk cache
+(`sources.price_cache_dir`) keeps the whole series, so it serves any date.
+
 The disk cache keeps the currency with each series, and a stock's prices as
 served, repaired when they are read. A Yahoo entry written by an earlier version
 is fetched again.
@@ -409,4 +413,6 @@ currency.
 - Funds with a proxy-extended history are partly a model of the proxy.
 - Look-through uses the latest published holdings, which may lag by weeks, and
   is only as complete as the files it finds.
-- Taxes are a flat rate per fund; they are not a tax computation.
+- Taxes are a flat rate per fund; they are not a tax computation. A cost in
+  another currency is converted at the rate of the analysis date, as the file
+  does not say when the position was bought.

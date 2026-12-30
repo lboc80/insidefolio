@@ -2,11 +2,13 @@
 
 It always wins over every other source: the user knows better than a
 download. The file is found by ISIN, bare ticker or full ticker, in ``xlsx``,
-``xls`` or ``csv``, in the exact case or lower case.
+``xls`` or ``csv``, in the exact case or lower case. A ticker is part of an
+uploaded configuration, so one that is not a plain file name is never looked up.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
@@ -20,11 +22,15 @@ from insidefolio.lookthrough.parse import parse_holdings_table, read_raw_table
 __all__ = ["check_countries", "find", "read"]
 
 _EXTENSIONS = (".xlsx", ".xls", ".csv")
+_NOT_A_NAME = re.compile(r"[/\\:\0]")
+"""What would make a file name a path, on any system."""
 
 
 def find(directory: Path, ticker: str, isin: str) -> Path | None:
-    """The manual file of the fund, or ``None``."""
+    """The manual file of the fund in ``directory`` itself, or ``None``."""
     for stem in (isin, ticker.split(".")[0], ticker):
+        if not stem or _NOT_A_NAME.search(stem):
+            continue
         for ext in _EXTENSIONS:
             for candidate in (stem + ext, stem.lower() + ext):
                 path = directory / candidate

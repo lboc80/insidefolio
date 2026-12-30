@@ -39,9 +39,15 @@ def tax_rates(config: AppConfig, isins: Mapping[str, str]) -> dict[str, float]:
     return {key: tax_rate(config, isin) for key, isin in isins.items()}
 
 
-def position_gains(portfolio: Portfolio, isins: Mapping[str, str]) -> dict[str, float]:
+def position_gains(
+    portfolio: Portfolio, isins: Mapping[str, str], eur_per_unit: Mapping[str, float | None]
+) -> dict[str, float]:
     """``{key: gain per euro}`` for ``{key: isin}``, from ``quantity *
-    average_cost`` against the position value."""
+    average_cost`` against the position value.
+
+    The cost is in the currency of the line and the value in euro:
+    ``eur_per_unit`` converts the first. Without a rate the gain is not known
+    and counts as zero."""
     by_isin = {p.isin: p for p in portfolio.positions}
     out: dict[str, float] = {}
     for key, isin in isins.items():
@@ -49,6 +55,7 @@ def position_gains(portfolio: Portfolio, isins: Mapping[str, str]) -> dict[str, 
         if pos is None:
             out[key] = 0.0
             continue
-        cost = pos.quantity * (pos.average_cost or 0.0)
+        rate = eur_per_unit.get(pos.currency) or 0.0
+        cost = pos.quantity * (pos.average_cost or 0.0) * rate
         out[key] = gain_per_euro(pos.value, cost)
     return out

@@ -122,8 +122,9 @@ def eur_last(scenario: ReferenceScenario, stock: Stock) -> float:
 def stock_line(scenario: ReferenceScenario, stock: Stock, value: float) -> dict[str, Any]:
     """A line worth ``value`` euro at the market price, in the stock's currency."""
     quantity = round(value / eur_last(scenario, stock), 4)
-    currency = SUBUNITS.get(stock.currency, (stock.currency, 1.0))[0]
-    return line(stock.isin, stock.name, value, quantity, price=stock.last, currency=currency)
+    currency, divisor = SUBUNITS.get(stock.currency, (stock.currency, 1.0))
+    own = {"price": stock.last, "avg_cost": stock.last / divisor, "currency": currency}
+    return line(stock.isin, stock.name, value, quantity, **own)
 
 
 def mixed_portfolio(tmp_path: Path, scenario: ReferenceScenario) -> Path:

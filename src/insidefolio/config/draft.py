@@ -22,6 +22,7 @@ _LEFT_OUT = (
     "instrument_unresolved",
     "fund_without_prices",
     "fund_without_fx_history",
+    "position_without_value",
 )
 _DECIMALS = 3
 
