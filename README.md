@@ -50,6 +50,7 @@ portfolio file; nothing about a specific portfolio is hard-coded.
   - [Currencies](#currencies)
   - [What is left out](#what-is-left-out)
 - [Method in short](#method-in-short)
+- [Pipeline architecture](#pipeline-architecture)
 - [Data sources and privacy](#data-sources-and-privacy)
 - [Development](#development)
 - [License](#license)
@@ -389,6 +390,60 @@ the run unless you set `portfolio.unknown_isin: warn`.
   is looked through as itself, one company at 100 %.
 
 The choices and their caveats are described in [docs/METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md).
+
+## Pipeline architecture
+
+The command line and the web page run the same function, `run_analysis`. It
+prepares the data once, runs each analysis on it and collects everything in one
+result, which the report is written from.
+
+```mermaid
+flowchart LR
+    FILE[/"Portfolio file<br/>+ optional YAML"/]
+    IMP["Import<br/>infer tickers, bonds,<br/>bounds"]
+    PX["Prices<br/>in euro"]
+    BOND["Fixed income<br/>yield, duration"]
+    HOLD["Fund holdings"]
+    PAN["Price panels<br/>10 years, full history"]
+
+    subgraph AN["Analyses"]
+        OPT["Optimisation<br/>mean-variance,<br/>Black-Litterman, frontier"]
+        RISK["Risk<br/>volatility, drawdown"]
+        SIM["Factors, stress,<br/>Monte Carlo"]
+        EXP["Exposure<br/>currency, look-through"]
+    end
+
+    RES{{"PortfolioAnalysis"}}
+    OUT[/"PDF, Markdown,<br/>JSON, CSV"/]
+
+    FILE --> IMP
+    IMP --> PX
+    IMP --> BOND
+    IMP --> HOLD
+    PX --> PAN
+    PAN --> OPT
+    PAN --> RISK
+    PX --> SIM
+    BOND --> OPT
+    BOND --> RISK
+    BOND --> SIM
+    HOLD --> EXP
+    AN --> RES
+    RES --> OUT
+```
+
+| Step | What happens | Code |
+|---|---|---|
+| Import | Reads the file and infers what the configuration does not say. | [`importers`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/importers), [`instruments`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/instruments), [`portfolio`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/portfolio) |
+| Prices and panels | Downloads and cleans the series, converts them to euro, and extends young funds with a proxy. The optimisers use the last 10 years, the risk figures the full common history. | [`prices`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/prices) |
+| Fixed income | Works out the yield and duration of each bond. | [`fixed_income`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/fixed_income) |
+| Optimisation | Estimates returns and covariance, then finds the optimal weights within the bounds. | [`models`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/models) |
+| Risk, factors, stress, Monte Carlo | Measures the current portfolio. Factors, stress and Monte Carlo read their own price series, not the panels. | [`risk`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/risk) |
+| Exposure | Opens the funds into companies, countries, sectors and currencies. | [`lookthrough`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/lookthrough) |
+| Report | Builds one document, then renders it as PDF or Markdown. | [`report`](https://github.com/lboc80/insidefolio/tree/master/src/insidefolio/report) |
+
+The analyses do not depend on each other. A position without enough price
+history is left out before they start, and the report says so.
 
 ## Data sources and privacy
 
