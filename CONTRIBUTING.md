@@ -16,7 +16,7 @@ pip install -e ".[dev]"
 Run these before sending a change; all three must pass:
 
 ```bash
-ruff format src tests && ruff check src tests
+ruff format . && ruff check .
 mypy src
 pytest -m "not slow" --cov
 ```
@@ -46,26 +46,34 @@ list rather than working around it.
 
 ## Layout
 
-```
-src/insidefolio/
-  importers/     broker exports -> positions
-  portfolio/     classification, weights, bounds
-  instruments/   ISIN to ticker (OpenFIGI), bond terms (Borsa Italiana)
-  prices/        price sources, history, proxies
-  fixed_income/  bond cash flows, yield, duration
-  models/        mean-variance, Black-Litterman, Monte Carlo, stress, frontier
-  risk/          risk decomposition, drawdown, currency and factor exposure
-  lookthrough/   fund holdings, aggregation, overlap
-  pipeline.py    runs everything and returns a PortfolioAnalysis
-  report/        document model, sections, charts, rules, PDF and Markdown renderers
-  cli.py         the command line
-  web/           the local web page (FastAPI; the CSS is built from web/ at the root)
+The [README](README.md#pipeline-architecture) shows the pipeline,
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) the package layout and how the
+report is built, and [docs/METHOD.md](docs/METHOD.md) the calculations.
+
+## The web page's CSS
+
+The web page uses [DaisyUI](https://daisyui.com), compiled into
+`src/insidefolio/web/static/app.css` so that nothing is loaded from the
+internet. After changing a template, rebuild it with Node 20 or later:
+`cd web && npm install && npm run build:css`.
+
+## Documentation
+
+Each fact lives in one place: the README summarises and links to `docs/`. Its
+links are absolute, because PyPI shows it too; those inside `docs/` are relative.
+A change to an option, a default or the portfolio format updates the page that
+describes it.
+
+The example report and the page images in the README are generated, offline and
+on simulated data, by a script that needs `pdftoppm` (from Poppler):
+
+```bash
+python scripts/example_report.py
 ```
 
-The report is built in two steps: `report/sections.py` turns the analysis into
-a format-neutral document (`report/model.py`), and a renderer writes it as PDF
-or Markdown. A new output format is a new renderer; a new section is a function
-registered in `report/build.py`.
+Run it when a change alters how the report looks, check the pages, and commit the
+PDF together with the images. The PDF is about 2 MB and every new version stays
+in the history, so leave it out of changes that do not touch the report.
 
 ## Style
 

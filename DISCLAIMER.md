@@ -15,8 +15,9 @@ sell or hold any security.
   websites, central banks). Availability, accuracy and terms of use of those
   sources are outside the control of this project. Check each provider's terms
   before using it.
-- Costs, taxes, liquidity, trading frictions and personal circumstances are
-  not modelled.
+- Costs, liquidity, trading frictions and personal circumstances are not
+  modelled. The tax on capital gains is a flat rate per fund, used only in the
+  figures that say so; it is not a tax computation.
 
 You are solely responsible for any decision you take based on this software.
 The authors and contributors accept no liability for any loss or damage arising

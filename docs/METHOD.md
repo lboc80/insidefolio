@@ -5,7 +5,9 @@ defaults quoted here live in `src/insidefolio/config/defaults.py` and
 can be overridden in the configuration file.
 
 None of this is advice. The numbers are estimates built on past prices and on
-assumptions you can read below; see [DISCLAIMER.md](../DISCLAIMER.md).
+assumptions you can read below; see [DISCLAIMER.md](../DISCLAIMER.md). How to
+change the defaults is in [CONFIGURATION.md](CONFIGURATION.md), and how the code
+is organised in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## 1. Covariance: Ledoit-Wolf on weekly returns
 

@@ -25,6 +25,7 @@ build/
 *.egg-info/
 logo/
 examples/*.png
+examples/*.pdf
 *.jpeg
 *.jpg
 2d-grey.png

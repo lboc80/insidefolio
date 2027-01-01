@@ -8,393 +8,202 @@
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](https://github.com/lboc80/insidefolio/blob/master/LICENSE)
 
 Broker-agnostic portfolio analysis. Give it your positions as a CSV, JSON or
-YAML file and it writes a PDF (and optionally a Markdown) report with:
+YAML file, or type them into a local web page, and it writes a report that shows
+what your ETFs, stocks and bonds hold together, how much risk they carry and how
+they could be balanced.
 
-- **Allocation**: mean-variance and Black-Litterman optimal weights, blended
-  with the fixed-income part (yield, duration), optionally net of capital-gains tax.
-- **Risk**: contribution of each position to volatility, drawdowns, rolling windows.
-- **Stress tests**: real historical replays and hypothetical scenarios.
-- **Monte Carlo**: GBM, block bootstrap and multivariate projections, tail risk.
-- **Exposure**: currency and factor betas.
-- **Look-through**: what the ETFs actually hold (companies, countries, sectors),
-  concentration, and how much your funds overlap.
-- **Efficient frontier** with the capital market line and what-if scenarios.
-- **Conclusions**: a rule-based reading of all the numbers (strengths, issues, notes).
-
-The report is available in English and Italian. Every ticker, ISIN, bound,
-proxy and scenario comes from your configuration or is inferred from the
-portfolio file; nothing about a specific portfolio is hard-coded.
+It runs on your computer. The quantities, costs and values of your positions are
+never sent anywhere; the ISINs and tickers are, to look up prices and holdings
+([details](#data-sources-and-privacy)).
 
 > Not financial advice, see [DISCLAIMER.md](https://github.com/lboc80/insidefolio/blob/master/DISCLAIMER.md). The numbers are
 > statistical estimates on historical data and on your own assumptions.
 
-## Table of contents
-
-- [What it looks like](#what-it-looks-like)
-- [Quick start](#quick-start)
-- [Installation](#installation)
-- [Command line](#command-line)
-  - [Options of `analyze`](#options-of-analyze)
-  - [Report sections](#report-sections)
-  - [Look-through as a CSV](#look-through-as-a-csv)
-- [Web page](#web-page)
-- [Docker](#docker)
-- [Portfolio file](#portfolio-file)
-  - [CSV](#csv)
-  - [JSON and YAML](#json-and-yaml)
-- [Configuration](#configuration)
-- [What it can analyse](#what-it-can-analyse)
-  - [Single stocks](#single-stocks)
-  - [Bonds](#bonds)
-  - [Mutual funds](#mutual-funds)
-  - [Currencies](#currencies)
-  - [What is left out](#what-is-left-out)
-- [Method in short](#method-in-short)
-- [Pipeline architecture](#pipeline-architecture)
-- [Data sources and privacy](#data-sources-and-privacy)
-- [Development](#development)
-- [License](#license)
+[Quick start](#quick-start) ·
+[What it can analyse](#what-it-can-analyse) ·
+[Portfolio file](#portfolio-file) ·
+[Command line](#command-line) ·
+[Privacy](#data-sources-and-privacy) ·
+[Documentation](#documentation)
 
 ## What it looks like
 
-Pages of the report generated from the bundled example (a synthetic
-portfolio, on simulated prices):
+Five pages of the
+[example report](https://github.com/lboc80/insidefolio/blob/master/examples/example_report.pdf)
+(PDF, 39 pages). The portfolio is invented and the data is simulated: the funds
+and companies exist, but their prices, returns and holdings here are not the
+real ones.
 
 | | | |
 |---|---|---|
 | ![Cover](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-cover.png) | ![Allocation](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-allocation.png) | ![Risk](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-risk.png) |
 | ![Efficient frontier](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-frontier.png) | ![Conclusions](https://raw.githubusercontent.com/lboc80/insidefolio/master/examples/report-conclusions.png) | |
 
+## Features
+
+| | In the report |
+|---|---|
+| **Allocation** | Mean-variance and Black-Litterman optimal weights, blended with the bonds (yield, duration), also net of an approximate capital-gains tax. Your own views, if you [write them](https://github.com/lboc80/insidefolio/blob/master/docs/CONFIGURATION.md#views). |
+| **Efficient frontier** | The frontier with the capital market line and, if you [write them](https://github.com/lboc80/insidefolio/blob/master/docs/CONFIGURATION.md#what-if-scenarios), what-if scenarios. |
+| **Risk** | Contribution of each position to volatility, drawdowns, rolling windows. |
+| **Stress tests** | Replays of 2008, Covid 2020 and 2022 and, if you [write them](https://github.com/lboc80/insidefolio/blob/master/docs/CONFIGURATION.md#hypothetical-stress-scenarios), hypothetical scenarios. |
+| **Monte Carlo** | Geometric Brownian motion, block bootstrap and multivariate projections, tail risk. |
+| **Exposure** | Currencies and factor betas. |
+| **Look-through** | What the equity ETFs actually hold (companies, countries, sectors), concentration, and how much your funds overlap. |
+| **Conclusions** | A rule-based reading of all the numbers: strengths, issues, notes. |
+
+The report is a PDF, in English or Italian. The command line also writes
+Markdown, JSON and CSV.
+
 ## Quick start
 
-Install it (Python 3.12 or later):
+### Pull the image from Docker Hub
 
 ```bash
-pip install insidefolio
+docker pull lboc80/insidefolio
 ```
 
-Try it on the example, a synthetic portfolio. Download
-[example_portfolio.csv](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.csv) and
-[config.example.yaml](https://github.com/lboc80/insidefolio/blob/master/examples/config.example.yaml), then run
-(it downloads real prices and holdings):
+Start the web page, then open <http://localhost:8080> and upload your
+[portfolio file](#portfolio-file), or type the positions:
 
 ```bash
-insidefolio analyze example_portfolio.csv --config config.example.yaml
+docker run --rm -p 127.0.0.1:8080:8080 lboc80/insidefolio web --host 0.0.0.0
 ```
 
-This prints a summary in the terminal and writes
-`portfolio-analysis_<date>.pdf` in the current folder.
-
-For your own portfolio, write your positions in the
-[portfolio file](#portfolio-file) format; the configuration is optional:
+Or try the command line on the bundled example, a synthetic portfolio (it
+downloads real prices and holdings). The PDF report goes to `out/`:
 
 ```bash
-insidefolio analyze my_portfolio.csv
+mkdir -p out
+docker run --rm -v "$PWD/out:/out" lboc80/insidefolio analyze examples/example_portfolio.csv \
+  --config examples/config.example.yaml --out /out
 ```
 
-If you would rather not use the command line, there is a [web page](#web-page).
-If you would rather not install Python, there is a [Docker image](#docker).
+For regular use, the recommended way is Docker Compose, which keeps the page
+running: see [Docker](https://github.com/lboc80/insidefolio/blob/master/docs/USAGE.md#docker).
 
-## Installation
+### Or install it locally
 
-```bash
-pip install insidefolio            # the command line
-pip install "insidefolio[web]"     # also the local web page
-pip install "insidefolio[excel]"   # also the fund holdings published in Excel
-```
-
-The `excel` extra reads the holdings that some issuers publish as an Excel
-file: the Xtrackers and SPDR sources of the configuration, and any `.xlsx` or
-`.xls` file you put in `holdings/` (the `holdings_dir` folder). Without it, such
-a fund falls back to the next source in its list, or is left out of the
-look-through with a warning. The Docker image already includes it.
-
-From a clone of the [repository](https://github.com/lboc80/insidefolio):
-`pip install .`
-
-## Command line
-
-```bash
-insidefolio analyze my_portfolio.csv --config my_config.yaml
-```
-
-### Options of `analyze`
-
-| Option | Meaning |
-|---|---|
-| `--config FILE` | YAML file that overrides what is inferred from the portfolio (see [Configuration](#configuration)). |
-| `--format pdf\|md\|both\|none` | Report to write (default `pdf`; `none` for the terminal summary only). |
-| `--out DIR` | Folder for the report files (default: the current folder). |
-| `--sections a,b,3` | Only these sections, by name or number. The conclusions are always included. |
-| `--language en\|it` | Report language (default: the configuration's `report.language`, else English). |
-| `--as-of YYYY-MM-DD` | Analysis date (default: the extraction date of the portfolio file). Later prices and exchange rates are not used. |
-| `--json FILE` | Also write the full results as JSON. The figures of the whole portfolio, as in the report, are under `with_fixed_income`; the ones next to it are about funds and stocks alone. |
-| `--check` | Show what is inferred from the portfolio and stop. |
-| `--quiet` | Plain log lines instead of a progress bar. |
-
-### Report sections
-
-In report order: `black-litterman`, `monte-carlo`, `stress`, `risk`,
-`currency`, `factors`, `concentration`, `frontier`, `conclusions`.
-
-The Markdown report is a twin of the PDF: tables you can paste anywhere,
-Mermaid diagrams where a chart allows it (GitHub, Obsidian, VS Code) and the
-charts as PNG files in a `_charts` folder next to it.
-
-### Look-through as a CSV
-
-```bash
-insidefolio holdings my_portfolio.csv --config my_config.yaml --out out/
-```
-
-This writes what your funds hold, company by company, to
-`holdings_lookthrough_<date>.csv`.
-
-## Web page
-
-A small local page to upload the portfolio file, or to type the positions one
-row at a time, and download the same PDF report:
+With Python 3.12 or later:
 
 ```bash
 pip install "insidefolio[web]"
 insidefolio web
 ```
 
-Then open <http://localhost:8080> (`--port` changes it). **The page has no
-login: keep it on your computer.**
+Then open <http://localhost:8080>, as above. To try it first, download
+[example_portfolio.csv](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.csv) and
+[config.example.yaml](https://github.com/lboc80/insidefolio/blob/master/examples/config.example.yaml) and upload them.
 
-A typed position needs the ISIN, the quantity and the average cost; the name is
-optional. A fund is worth its quantity at the last price in euro (see
-[Currencies](#currencies)). When that price cannot be converted, the fund is
-valued at its average cost, with a warning.
+To stop it: Ctrl+C. To work from the terminal instead, see
+[Command line](#command-line). The optional extras are in
+[USAGE.md](https://github.com/lboc80/insidefolio/blob/master/docs/USAGE.md#python-package).
 
-The uploaded file is deleted as soon as the analysis ends, and the report some
-time later. These environment variables change how the server works:
+### Your first report
 
-| Variable | Meaning |
-|---|---|
-| `PA_JOBS_DIR` | Folder for uploads and reports. Without it, they go to a temporary folder that is removed when the server stops. At start, the server deletes the job folders a previous run left there, and nothing else. |
-| `PA_REPORT_MINUTES` | Minutes a report stays available (default 30). |
-| `PA_MAX_JOBS` | Analyses waiting or running at once (default 4); past that the page answers 503. |
-
-A portfolio file can be up to 1 MiB and a configuration up to 256 KiB. The
-Monte Carlo and frontier sizes an uploaded configuration may set are limited
-too, and its file paths and API-key variable are replaced by the server's own.
-
-## Docker
-
-The image `lboc80/insidefolio` holds the command line and the web page
-(Linux, `amd64` and `arm64`). Try it on the bundled example:
-
-```bash
-docker run --rm -v "$PWD/out:/out" lboc80/insidefolio analyze examples/example_portfolio.csv \
-  --config examples/config.example.yaml --out /out
-```
-
-On your own files, mount them read-only and mount an output folder:
-
-```bash
-docker run --rm \
-  -v "$PWD/my_portfolio.csv:/data/portfolio.csv:ro" \
-  -v "$PWD/my_config.yaml:/data/config.yaml:ro" \
-  -v "$PWD/out:/out" \
-  lboc80/insidefolio analyze /data/portfolio.csv --config /data/config.yaml --out /out
-```
-
-The web page, reachable from your computer only:
-
-```bash
-docker run --rm -p 127.0.0.1:8080:8080 lboc80/insidefolio web --host 0.0.0.0
-```
-
-From a clone of the repository, `docker compose up --build` starts the web page
-and `docker build -t insidefolio .` builds the image.
-
-## Portfolio file
-
-One format, written as CSV, JSON or YAML (told apart by the file extension).
-The same synthetic portfolio is in
-[CSV](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.csv),
-[JSON](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.json) and
-[YAML](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.yaml).
-
-### CSV
-
-The CSV is `;`-separated, with a dot as decimal mark and no thousands separator:
-
-```text
-portfolio nr 3
-2026-12-21T10:30:00Z
-instrument;ticker;isin;price;change_pct;quantity;load_value;market_value;unrealized_pl;unrealized_pl_pct;daily_pl;avg_cost;bid;ask;currency
-ISHARES CORE MSCI WORLD UCITS ETF USD ACC;EUNL;IE00B4L5Y983;98.42;0.35;520;43732;51178.4;7446.4;17.03;179.12;84.1;98.41;98.43;EUR
-BTP VALORE SC GIU27 EUR CUM;;IT0005547408;101.35;;8000;8000;8108;;;;100;;;EUR
-CASH;;;;;;;2603.1;;;;;;;EUR
-```
-
-- Line 1, optional: a label, shown under the title of the report.
-- Line 2: the extraction time, ISO 8601 in UTC.
-- Line 3: the header. Columns are matched by name, in any order.
-  `ticker`, `change_pct`, `unrealized_pl`, `unrealized_pl_pct`, `daily_pl`, `bid`
-  and `ask` may be left out; the others must be there.
-- One row per position. `isin`, `quantity` (above zero) and `avg_cost` must be
-  filled in. An empty `price` or `market_value` means "value it from market prices";
-  `instrument` defaults to the ISIN and `currency` to EUR. For a bond, the
-  quantity is the nominal and the prices are per 100.
-- The cash, if any: a row with `instrument` set to `CASH`, no ISIN and the amount
-  in `market_value`.
-
-### JSON and YAML
-
-They use the same names, with the label, the time and the cash at the top:
-
-```yaml
-label: portfolio nr 3            # optional
-extracted_at: '2026-12-21T10:30:00Z'
-cash: 2603.1                     # optional
-positions:
-  - instrument: ISHARES CORE MSCI WORLD UCITS ETF USD ACC
-    ticker: EUNL
-    isin: IE00B4L5Y983
-    price: 98.42
-    quantity: 520
-    load_value: 43732
-    market_value: 51178.4
-    avg_cost: 84.1
-    currency: EUR
-```
-
-## Configuration
-
-The configuration is optional. Without it, the tool infers tickers (through
-OpenFIGI), bounds, cash-like funds and currency exposure from the portfolio, and
-tells you what it inferred. To see only that, and stop:
+Write your positions in a [portfolio file](#portfolio-file), see what the tool
+makes of them, then run the analysis:
 
 ```bash
 insidefolio analyze my_portfolio.csv --check
+insidefolio analyze my_portfolio.csv
 ```
 
-A YAML file overrides any of it. Write only the keys you want to change:
-
-| Key | What it sets |
-|---|---|
-| `portfolio` | How the portfolio file is read, such as what to do with an unknown ISIN. |
-| `instruments` | Funds and stocks, by ISIN: ticker, proxy, bounds, currency exposure, tax rate. |
-| `bonds` | The exact terms of a bond. |
-| `views` | Your views for Black-Litterman. |
-| `scenarios` | The what-if scenarios. |
-| `model` | Parameters of the estimates, the optimisers and the simulations. |
-| `sources` | Where prices, holdings and bond terms come from. |
-| `report` | Language and title of the report. |
-
-See [examples/config.example.yaml](https://github.com/lboc80/insidefolio/blob/master/examples/config.example.yaml)
-for a complete, commented reference. The same file can serve a portfolio that
-changes: the entry of a position you have sold is ignored.
+The first command shows the tickers it found and the lines it could not identify.
+The second prints a summary and writes `portfolio-analysis_<date>.pdf` in the
+current folder. With Docker, the same commands run in the container: see
+[USAGE.md](https://github.com/lboc80/insidefolio/blob/master/docs/USAGE.md#docker).
 
 ## What it can analyse
 
 It is built for **ETFs, single stocks and bonds**. Prices come from justETF and
 Yahoo Finance, which cover what trades on an exchange.
 
-### Single stocks
+| Instrument | Analysed | Limits |
+|---|---|---|
+| ETFs | Yes | Needs at least 30 daily prices, or a proxy index. Only equity funds are looked through, when their holdings are found. |
+| Single stocks | Yes | For now, the same baseline expected return as an ETF. |
+| Government and corporate bonds | Yes, by yield and duration | Rising coupons and premiums count only if you [describe them](https://github.com/lboc80/insidefolio/blob/master/docs/CONFIGURATION.md#terms-of-a-bond); inflation and currency risk are not modelled. Perpetual and some floating-rate bonds are left out. |
+| Mutual funds | Mostly not | Their price history is usually not available. |
+| Cash | Yes | In euro. |
 
-A stock needs nothing but its ISIN in the portfolio file, or a row on the web page.
+- At least one fund or stock is needed: bonds and cash are analysed next to them.
+- All results are in euro; prices in other currencies are converted.
+- What cannot be analysed is left out, and the report names it with its value and
+  weight.
 
-- **Type**: OpenFIGI says whether the ISIN is a stock (common, preferred, ADR or
-  REIT). When the type is unknown or the listings disagree, it is treated as a
-  fund and the report says so; `security_type:` under `instruments:` settles it,
-  the choice of the listing included, with no other key needed.
-- **Price**: from its home exchange (Milan for an Italian stock, New York for a
-  US one), else from a US exchange, else from the first listing with prices.
-- **Look-through**: a stock is one company, added to the same company inside
-  your ETFs. Its name, country and sector come from Yahoo; when Yahoo does not
-  give them, the country comes from the ISIN and the report says it is an estimate.
-- **Currency exposure**: that of its country.
-- **Overlap**: stocks are left out of the overlap between funds. The report
-  lists instead the companies you hold both directly and through funds.
-- **Expected return**: for now, the same baseline as an ETF (see
-  [docs/METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md), section 2).
+The details for each instrument are in [PORTFOLIO.md](https://github.com/lboc80/insidefolio/blob/master/docs/PORTFOLIO.md#etfs).
 
-An `instruments:` entry of your own always wins over what is inferred.
+## Portfolio file
 
-### Bonds
+One format, written as CSV, JSON or YAML. The export of a broker has to be
+converted to it first. A position needs the ISIN, the quantity and the average
+cost; the value is worked out from market prices or, for a bond, from that cost:
 
-Bonds, government or corporate, need no configuration and no price history.
-They are analysed next to funds and stocks: the portfolio must hold at least one.
-Their coupon, maturity and coupon frequency come from Borsa Italiana when the
-bond trades on MOT or EuroTLX, else from OpenFIGI; the nominal held comes from
-the portfolio file.
+```yaml
+extracted_at: '2026-12-21T10:30:00Z'    # when you read the positions, in UTC
+cash: 2603.1                            # optional
+positions:
+  - isin: IE00B4L5Y983                  # a fund or a stock
+    quantity: 520
+    avg_cost: 84.1
+  - isin: IT0005547408                  # a bond: its name, nominal and cost per 100
+    instrument: BTP Valore Giu27
+    quantity: 8000
+    avg_cost: 100
+```
 
-- Rising coupons, loyalty premiums, inflation indexation and currency risk are
-  not modelled, and the report says so for each bond concerned.
-- A floating-rate bond listed on Borsa Italiana is modelled at today's rate,
-  with a duration of one coupon period. Other floating-rate bonds and perpetual
-  ones are left out.
-- A `bonds:` entry in the configuration gives the exact terms.
+The CSV has a line with the time, a header and one row per position, separated by
+`;`. Start from the example in
+[CSV](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.csv),
+[JSON](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.json) or
+[YAML](https://github.com/lboc80/insidefolio/blob/master/examples/example_portfolio.yaml); every
+field is described in [PORTFOLIO.md](https://github.com/lboc80/insidefolio/blob/master/docs/PORTFOLIO.md).
 
-### Mutual funds
+## Command line
 
-**Most mutual funds cannot be analysed.** Their company publishes a value every
-day, but neither price source carries its history, Borsa Italiana's fund pages
-give recent values only, and the program cannot read prices from a file of your
-own. A mutual fund that does have prices is analysed, but usually without
-holdings for the look-through and, unless you configure `currency_exposure`, as
-if it were all in its quote currency.
+```bash
+# choose the folder, the language and the format (pdf, md, both or none)
+insidefolio analyze my_portfolio.csv --out reports --language it --format both
 
-### Currencies
+# only some sections, and the results as JSON
+insidefolio analyze my_portfolio.csv --sections risk,stress --json result.json
 
-Every price is converted to euro before it is used, from the currency it was
-served in: for Yahoo, the one Yahoo declares for the listing (London lists in
-dollars, pounds and pence alike), else the one its exchange implies. Dollars are
-converted with the ECB rate (or Yahoo's), every other currency with Yahoo's
-daily `EUR<currency>=X` rate, and pence are divided by 100.
+# what the funds hold, company by company, as a CSV
+insidefolio holdings my_portfolio.csv
+```
 
-A price whose currency is not known, or whose rate is missing, is left as it is
-for the returns and never used to value the position, which keeps the value in
-your file; the report says so.
+All the options are in [USAGE.md](https://github.com/lboc80/insidefolio/blob/master/docs/USAGE.md#command-line).
 
-The average cost of a line is in the currency of the line (`currency`), and is
-converted at the rate of the analysis date. A line with no market value and no
-exchange rate is left out.
+## Configuration
 
-The currency exposure of a fund is a different matter from its quote currency.
-It comes from:
+Optional. Without it, the tool infers tickers, bounds, cash-like funds, bond terms
+and currency exposure from the portfolio, and tells you what it inferred. A YAML
+file changes any of it, and adds your views and scenarios:
 
-- your `currency_exposure`, when you set one;
-- its description, for a hedged fund ("EUR Hedged", "EUR Daily Hedged",
-  "EUR (Hedged)", "EUR-H", "USD Hedged to EUR", UBS "hEUR") and for a bond,
-  money-market or commodity fund (a gold ETC quoted in euro counts as dollars);
-- its holdings, for an equity fund.
+```bash
+insidefolio analyze my_portfolio.csv --config my_config.yaml
+```
 
-See [docs/METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md), section 10.
+[CONFIGURATION.md](https://github.com/lboc80/insidefolio/blob/master/docs/CONFIGURATION.md) has
+short examples, and
+[config.example.yaml](https://github.com/lboc80/insidefolio/blob/master/examples/config.example.yaml)
+every key with a comment.
 
-### What is left out
-
-A fund with no usable price history is **left out**: fewer than 30 daily prices
-that can be converted to euro, and no proxy with data. So is a line that cannot
-be identified. The report names each one with its value and weight, and every
-figure is about the rest.
-
-To include a fund, give it another `ticker:`, `ticker_alternatives:` or a
-`proxy:` under `instruments:`; with a proxy its figures are the index's, not the
-fund's. With a configuration of your own, a line that cannot be identified stops
-the run unless you set `portfolio.unknown_isin: warn`.
-
-## Method in short
+## How it works
 
 - Expected returns are shrunk towards a long-term anchor; covariance uses
-  Ledoit-Wolf shrinkage on weekly returns. Money-market funds keep their own
-  variance, which shrinkage would overstate.
-- Fixed income is kept outside the covariance and blended in by its yield and
+  Ledoit-Wolf shrinkage on weekly returns.
+- Bonds are kept outside the covariance and blended in by their yield and
   duration.
-- The optimisers respect per-fund bounds; the risk-free rate is a single
-  value across the whole analysis.
-- Funds with a short history are extended with a long-history proxy index
-  that you can name in the configuration.
+- The optimisers respect bounds on each position, and one risk-free rate is used
+  across the whole analysis.
+- Funds with a short history are extended with a long-history proxy index.
 - Overlap between funds is measured company by company, as the smaller of the
-  two amounts held, so that it can be read as euro in common. A single stock
-  is looked through as itself, one company at 100 %.
+  two amounts held, so that it can be read as euro in common.
 
-The choices and their caveats are described in [docs/METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md).
+The choices and their caveats are in
+[METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md).
 
 ## Pipeline architecture
 
@@ -451,39 +260,53 @@ No analysis uses the results of another. A position without enough price
 history is left out before they start; when prices are too few for the
 simulations or for a factor beta, the report says so and keeps the rest.
 
+Inference, data sources, caches and the package layout are in
+[ARCHITECTURE.md](https://github.com/lboc80/insidefolio/blob/master/docs/ARCHITECTURE.md).
+
 ## Data sources and privacy
 
-The tool does not ship any market data. When you run it, it asks:
+Your portfolio file and configuration stay on your machine. To find prices and
+holdings, the tool sends the **identifiers** of what you hold to third-party
+services. Quantities, costs and values are never sent.
 
-- **Yahoo Finance** (through `yfinance`) for prices;
-- **OpenFIGI** to resolve ISINs to tickers (optional, an API key is read from
-  the environment variable named in the configuration);
-- **Borsa Italiana's public pages** for the terms of the bonds it lists (turn it
-  off with `sources.borsa_italiana.enabled: false`);
-- **ETF issuers' public pages** (iShares, Xtrackers, SPDR, and others),
-  **justETF**, **etfcompare.eu** and the **ECB** data portal, for holdings,
-  fund facts and rates.
+| Service | What it is asked for | What it receives |
+|---|---|---|
+| OpenFIGI | Ticker and type of each ISIN, bond terms | ISINs; for some Italian government bonds, the maturity month |
+| Yahoo Finance (through `yfinance`) | Prices, exchange rates, country and sector of stocks | Tickers |
+| justETF | ETF prices | ISINs |
+| etfcompare.eu | Fund facts and holdings | ISINs |
+| Borsa Italiana | Terms of listed bonds | ISINs |
+| iShares, Xtrackers, SPDR | Holdings, when the configuration names them | The fund asked for |
+| ECB | EUR/USD rate | Nothing about the portfolio |
 
-These are third-party services with their own terms of use, which may restrict
-automated access or reuse of the data. Check them before you run the tool, keep
-the request rate polite (the tool spaces requests and caches what it
-downloads), and do not redistribute the downloaded data. You can avoid any
-issuer by supplying the holdings as files in the `holdings_dir` folder. The
-test suite never contacts the network.
+Each service also sees your IP address and could tell which instruments were asked
+for together. OpenFIGI, Borsa Italiana and the ECB can be turned off under
+`sources:` in the configuration. Holdings can come from
+[your own files](https://github.com/lboc80/insidefolio/blob/master/docs/USAGE.md#holdings-files-and-cache)
+instead.
 
-Your portfolio file and configuration stay on your machine; only the
-identifiers of your funds and bonds (ISINs, tickers) are sent to the services
-above.
+The tool does not ship any market data. These services have their own terms of
+use, which may restrict automated access or reuse of the data. Check them before
+you run the tool, keep the request rate polite (the tool spaces requests and
+caches what it downloads), and do not redistribute the downloaded data.
 
-## Development
+The web page has no login: keep it on your computer. While it is running, it deletes
+the uploaded file when the analysis ends and, by default, the report 30 minutes
+later. What is left if you stop it earlier is in
+[USAGE.md](https://github.com/lboc80/insidefolio/blob/master/docs/USAGE.md#uploads-and-reports).
 
-See [CONTRIBUTING.md](https://github.com/lboc80/insidefolio/blob/master/CONTRIBUTING.md).
+## Documentation
 
-The web page uses [DaisyUI](https://daisyui.com), compiled into
-`src/insidefolio/web/static/app.css` so that nothing is loaded from the
-internet. After changing a template, rebuild it with Node 20 or later:
-`cd web && npm install && npm run build:css`.
+| | |
+|---|---|
+| [USAGE.md](https://github.com/lboc80/insidefolio/blob/master/docs/USAGE.md) | Docker, Python package, command line, web page, cache |
+| [PORTFOLIO.md](https://github.com/lboc80/insidefolio/blob/master/docs/PORTFOLIO.md) | The portfolio file, and what happens to each kind of instrument |
+| [CONFIGURATION.md](https://github.com/lboc80/insidefolio/blob/master/docs/CONFIGURATION.md) | What is inferred and how to change it |
+| [METHOD.md](https://github.com/lboc80/insidefolio/blob/master/docs/METHOD.md) | The calculations, the choices behind them and their limits |
+| [ARCHITECTURE.md](https://github.com/lboc80/insidefolio/blob/master/docs/ARCHITECTURE.md) | Inference, data sources, caches and the package layout |
 
-## License
+## Development and license
+
+To work on the code, see [CONTRIBUTING.md](https://github.com/lboc80/insidefolio/blob/master/CONTRIBUTING.md).
 
 GNU Affero General Public License v3, see [LICENSE](https://github.com/lboc80/insidefolio/blob/master/LICENSE).

@@ -22,7 +22,7 @@ services:
       # Optional: set to a real API key for OpenFIGI ISIN→ticker resolution
       # OPENFIGI_API_KEY: ""
     volumes:
-      # Persist job artifacts across restarts (uploaded CSVs, generated PDFs)
+      # Uploads and reports of the running server; it deletes the old ones when it starts
       - pa_jobs:/app/jobs
     restart: unless-stopped
     healthcheck:
