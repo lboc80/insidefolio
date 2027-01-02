@@ -92,7 +92,12 @@ def analyse_panel(
 
     Returns ``(per_asset, portfolio, portfolio_value)``. ``weights`` is
     normalised to sum to one, in ``prices.columns`` order.
+
+    ``prices`` must have no gaps (see ``model_panel``): a missing price would
+    drop its position from the portfolio without a word, so it is a ``ValueError``.
     """
+    if gaps := [str(t) for t in prices.columns if prices[t].isna().any()]:
+        raise ValueError(f"prices are missing for {', '.join(gaps)}: cut the panel first")
     tickers = list(prices.columns)
     w = np.array([weights[t] for t in tickers], dtype=float)
     w = w / w.sum()

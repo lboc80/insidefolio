@@ -57,7 +57,7 @@ These have no default, and appear in the report only if you write them:
 | `sources` | Where prices, holdings and bond terms come from. |
 | `report` | Language, title and sections of the report. |
 
-- **Write only what you want to change.** A misspelled key is an error, not
+- **Write only what you want to change.** A misspelled or repeated key is an error, not
   ignored.
 - **A list replaces the default list.** With one scenario under
   `model.stress.historical`, the three default ones are gone.
@@ -148,6 +148,10 @@ views:
     confidence: 0.40
 ```
 
+Both numbers can also be percentages: `0.03`, `"0.03"` and `"3%"` are the same,
+and so is `3`, because a number above one is read as a percentage. Exactly `1` is
+100 %; for one percent write `0.01` or `"1%"`.
+
 ### What-if scenarios
 
 With `core`, scenarios are generated from the portfolio: sell each fund that is
@@ -234,3 +238,6 @@ The server can be shared, so an uploaded configuration is limited:
 | `monte_carlo.horizon_years` | 50 |
 | `monte_carlo.steps_per_year` | 52 |
 | `frontier.n_portfolios` | 200,000 |
+| simulations x `horizon_years` x `steps_per_year`, for each of the two numbers of simulations | 6,000,000 |
+
+The last one is, for example, 10,000 simulations of 50 years in monthly steps.

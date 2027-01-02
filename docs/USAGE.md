@@ -195,7 +195,8 @@ These environment variables change how the server works:
 | `PA_REPORT_MINUTES` | Minutes a report stays available (default 30). |
 | `PA_MAX_JOBS` | Analyses waiting or running at once (default 4); past that the page answers 503. |
 
-A portfolio file can be up to 1 MiB and a configuration up to 256 KiB. What an
+A portfolio file can be up to 1 MiB, a configuration up to 256 KiB and a whole
+request up to 2 MiB. What an
 uploaded configuration may set is limited too: see
 [CONFIGURATION.md](CONFIGURATION.md#on-the-web-page).
 

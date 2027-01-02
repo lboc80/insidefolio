@@ -30,6 +30,9 @@ def decompose(
     columns ``Ticker, Weight, Standalone_vol, MCTR, CCTR, Risk_share, Ratio``
     sorted by ``Risk_share`` descending, and ``weights``/``asset_vols``
     align with ``cov.columns`` (unsorted, capital-weight order).
+
+    With no volatility there is no risk to share out: the contributions are NaN.
+    So is the ``Ratio`` of a position with no weight.
     """
     tickers = list(cov.columns)
     w = np.array([values[t] for t in tickers], dtype=float)
@@ -37,9 +40,10 @@ def decompose(
 
     sigma = cov.to_numpy()
     vol_p = float(np.sqrt(w @ sigma @ w))
-    mctr = (sigma @ w) / vol_p
+    mctr = (sigma @ w) / vol_p if vol_p > 0 else np.full(len(w), np.nan)
     cctr = w * mctr
-    pct_risk = cctr / vol_p
+    pct_risk = cctr / vol_p if vol_p > 0 else np.full(len(w), np.nan)
+    ratio = np.divide(pct_risk, w, out=np.full(len(w), np.nan), where=w != 0)
     vol_asset = np.sqrt(np.diag(sigma))
 
     df = (
@@ -51,7 +55,7 @@ def decompose(
                 "MCTR": mctr,
                 "CCTR": cctr,
                 "Risk_share": pct_risk,
-                "Ratio": pct_risk / w,
+                "Ratio": ratio,
             }
         )
         .sort_values("Risk_share", ascending=False)
@@ -63,9 +67,12 @@ def decompose(
 def diversification_metrics(
     df: pd.DataFrame, weights: np.ndarray, asset_vols: np.ndarray, portfolio_vol: float
 ) -> dict[str, float]:
-    """Diversification ratio and effective number of bets."""
+    """Diversification ratio and effective number of bets, NaN without volatility."""
+    measurable = portfolio_vol > 0
     return {
-        "div_ratio": float(weights @ asset_vols) / portfolio_vol,
-        "enb": 1.0 / float(np.sum(df["Risk_share"].to_numpy() ** 2)),
+        "div_ratio": float(weights @ asset_vols) / portfolio_vol if measurable else float("nan"),
+        "enb": 1.0 / float(np.sum(df["Risk_share"].to_numpy() ** 2))
+        if measurable
+        else float("nan"),
         "n_asset": float(len(weights)),
     }

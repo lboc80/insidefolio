@@ -26,6 +26,7 @@ from insidefolio.prices.splice import build_extended_panel
 from insidefolio.risk.montecarlo import (
     MonteCarloParameters,
     MonteCarloSummary,
+    NoCommonHistoryError,
     estimate_parameters,
     market_history,
     rebalance_steps,
@@ -526,3 +527,76 @@ def test_the_money_weighted_rate_outside_the_usual_range() -> None:
     for _ in range(24):
         value = value * step + 10.0
     assert _money_weighted_rate(value, 1000.0, 10.0, 2, 12) == pytest.approx(rate, rel=1e-9)
+
+
+def _months_of(*spans: tuple[int, int]) -> pd.DataFrame:
+    """Funds A, B... with prices only in the given (first, last) months of 120."""
+    index = pd.date_range("2015-01-31", periods=120, freq="ME")
+    rng = np.random.default_rng(3)
+    panel = pd.DataFrame(index=index)
+    for name, (first, last) in zip("ABCDE", spans, strict=False):
+        path = pd.Series(100 * np.cumprod(1 + rng.normal(0.005, 0.03, 120)), index=index)
+        panel[name] = path.where((np.arange(120) >= first) & (np.arange(120) <= last))
+    return panel
+
+
+@pytest.mark.parametrize("spans", [((0, 59), (60, 119)), ((0, 60), (59, 119))])
+def test_funds_that_never_overlap_have_no_invented_correlation(
+    spans: tuple[tuple[int, int], ...],
+) -> None:
+    with pytest.raises(NoCommonHistoryError) as caught:
+        _estimate(_months_of(*spans))
+    assert caught.value.tickers == ["A", "B"] and caught.value.months < 2
+
+
+def test_a_short_overlap_is_said() -> None:
+    (note,) = _estimate(_months_of((0, 64), (59, 119))).diagnostics
+    assert note.code == "mc_few_common_months"
+    assert note.context == {"tickers": ["A", "B"], "months": 5, "min_months": 24}
+    assert not _estimate(_months_of((0, 119), (59, 119))).diagnostics
+
+
+def test_cash_needs_no_common_history() -> None:
+    panel = _months_of((0, 59), (60, 119)).rename(columns={"B": "CASH"})
+    assert np.isfinite(_estimate(panel).cov_annual).all()
+
+
+def _bootstrap(market: np.ndarray | None, steps_per_year: int = 12) -> np.ndarray:
+    return simulate_bootstrap(
+        100.0,
+        0.0,
+        np.full(24, 0.01),
+        0.0,
+        0.0,
+        0.0,
+        0.07,
+        0.1,
+        market,
+        horizon_years=1,
+        n_simulations=5,
+        block=3,
+        steps_per_year=steps_per_year,
+        seed=1,
+    )
+
+
+def test_monthly_returns_are_never_applied_to_other_steps() -> None:
+    np.testing.assert_allclose(_bootstrap(None)[:, -1], 100 * 1.01**12)
+    for steps in (4, 52):
+        with pytest.raises(ValueError, match="steps_per_year = 12"):
+            _bootstrap(None, steps)
+    market = np.random.default_rng(0).normal(0.005, 0.04, 150)
+    assert np.isfinite(_bootstrap(market, 52)).all()  # rescaled, so any step will do
+
+
+def test_a_market_index_that_never_moves_is_passed_over() -> None:
+    def prices(months: int, move: float) -> pd.Series:
+        steps = np.random.default_rng(1).normal(0, move, months)
+        index = pd.date_range("2000-01-31", periods=months, freq="ME")
+        return pd.Series(100 * np.cumprod(1 + steps), index=index)
+
+    flat, good = prices(200, 0.0), prices(150, 0.04)
+    assert market_history([flat]) is None
+    chosen = market_history([flat, good])
+    assert chosen is not None and len(chosen) == 149
+    np.testing.assert_allclose(_bootstrap(np.zeros(150))[:, -1], 100 * 1.01**12)

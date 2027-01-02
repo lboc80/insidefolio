@@ -14,6 +14,7 @@ benchmark present, proxies declared) live in :mod:`insidefolio.config.loader`.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date
 from typing import Annotated, Literal
 
@@ -65,22 +66,29 @@ __all__ = [
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    # the input stays out of the error text: pydantic writes it in full before it
+    # cuts it, which takes forever on a small file full of nested YAML aliases
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
 
 def parse_fraction(value: float | int | str) -> float:
-    """``"4%"``, ``"25 %"``, ``4`` (meaning 4 %) or ``0.04`` → ``0.04``.
+    """``"4%"``, ``"4 %"``, ``4`` (meaning 4 %) or ``0.04`` → ``0.04``.
 
     Numbers above one in absolute value are percentages, so ``-5`` is -5 %.
+    Quotes change nothing: ``"0.04"`` is ``0.04``. Only a ``%`` at the end makes
+    a percentage of any number, so ``"1%"`` is 1 % and ``1`` is 100 %.
     """
     if isinstance(value, str):
-        text = value.strip().replace("%", "").strip()
-        return float(text) / 100.0
+        text = value.strip()
+        if text.endswith("%"):
+            return float(text[:-1]) / 100.0
+        value = text
     f = float(value)
     return f / 100.0 if abs(f) > 1.0 else f
 
 
 Fraction = Annotated[float, Field(ge=0.0, le=1.0)]
+PositiveInt = Annotated[int, Field(gt=0)]
 Isin = Annotated[str, Field(pattern=r"^[A-Z]{2}[A-Z0-9]{9}[0-9]$")]
 
 
@@ -395,19 +403,19 @@ class OverlapConfig(_Model):
     enabled: bool = True
     min_share: Fraction = d.OVERLAP_MIN
     max_pairs: int = d.OVERLAP_MAX_PAIRS
-    venn_per_page: int = d.OVERLAP_VENN_PER_PAGE
+    venn_per_page: PositiveInt = d.OVERLAP_VENN_PER_PAGE
 
 
 class MonteCarloConfig(_Model):
-    horizon_years: int = d.MC_HORIZON_YEARS
-    n_simulations: int = d.MC_N_SIMULATIONS
-    n_simulations_multivariate: int = d.MC_N_SIM_MULTIVARIATE
-    steps_per_year: int = Field(default=d.MC_STEPS_PER_YEAR, gt=0)
-    block: int = d.MC_BLOCK
+    horizon_years: PositiveInt = d.MC_HORIZON_YEARS
+    n_simulations: PositiveInt = d.MC_N_SIMULATIONS
+    n_simulations_multivariate: PositiveInt = d.MC_N_SIM_MULTIVARIATE
+    steps_per_year: PositiveInt = d.MC_STEPS_PER_YEAR
+    block: PositiveInt = d.MC_BLOCK
     seed: int = d.MC_SEED
     contribution: float = d.MC_CONTRIBUTION
     """Amount added to the equity sleeve at every step."""
-    min_months: int = d.MC_MIN_MONTHS
+    min_months: PositiveInt = d.MC_MIN_MONTHS
     mu_cap: float = d.MC_MU_CAP
     mu_floor: float = d.MC_MU_FLOOR
     mu_default: float = d.MC_MU_DEFAULT
@@ -416,9 +424,15 @@ class MonteCarloConfig(_Model):
     market_history_proxies: list[str] = list(d.MC_MARKET_HISTORY_PROXIES)
     """Long-history market proxies tried in order for the bootstrap base."""
 
+    @model_validator(mode="after")
+    def _half_years_are_whole_steps(self) -> MonteCarloConfig:
+        if self.rebalancing == "semiannual" and self.steps_per_year % 2:
+            raise ValueError("rebalancing: semiannual needs an even steps_per_year")
+        return self
+
 
 class FrontierConfig(_Model):
-    n_portfolios: int = d.EF_N_PORTFOLIOS
+    n_portfolios: PositiveInt = d.EF_N_PORTFOLIOS
     seed: int = d.EF_SEED
 
 
@@ -462,13 +476,13 @@ class ModelConfig(_Model):
     mu_floor: float = d.MU_FLOOR
     mu_cap: float = d.MU_CAP
     mu_discount: float = d.MU_DISCOUNT
-    history_years: int = d.HISTORY_YEARS
+    history_years: PositiveInt = d.HISTORY_YEARS
     risk_free_rate: float = d.RISK_FREE_RATE
     """The single risk-free rate of the whole suite."""
     black_litterman: BlackLittermanConfig = BlackLittermanConfig()
     bounds_mode: BoundsMode = "fixed"
     bounds_delta: float = d.BOUNDS_DELTA
-    money_market_window_days: int = d.MONEY_MARKET_WINDOW_DAYS
+    money_market_window_days: PositiveInt = d.MONEY_MARKET_WINDOW_DAYS
     """Window (calendar days) over which a money-market fund's yield is measured."""
     money_market_fixed_weight: bool = d.MONEY_MARKET_FIXED_WEIGHT
     """Keep ``cash_like`` instruments at their current weight in every optimiser."""
@@ -479,7 +493,7 @@ class ModelConfig(_Model):
     """Capital-gains rate for funds without their own ``tax_rate``."""
     mv_tax_cost: bool = d.MV_TAX_COST
     """Also run the mean-variance optimisation with the tax cost of selling."""
-    mv_cost_horizon_years: int = Field(default=d.MV_COST_HORIZON_YEARS, gt=0)
+    mv_cost_horizon_years: PositiveInt = d.MV_COST_HORIZON_YEARS
     """The tax paid once on a sale is spread over this many years."""
     weekly_covariance: bool = True
     proxy_extension: bool = True
@@ -491,7 +505,7 @@ class ModelConfig(_Model):
     """Daily jump beyond which a price that reverts within five days is
     treated as bad data; ``None`` disables the filter."""
     fixed_income_vol_default: float = d.FIXED_INCOME_VOL_DEFAULT
-    rolling_windows_months: tuple[int, ...] = d.ROLLING_WINDOWS_MONTHS
+    rolling_windows_months: tuple[PositiveInt, ...] = d.ROLLING_WINDOWS_MONTHS
     monte_carlo: MonteCarloConfig = MonteCarloConfig()
     frontier: FrontierConfig = FrontierConfig()
     stress: StressConfig = StressConfig()
@@ -590,6 +604,16 @@ class AppConfig(_Model):
         exact = [i for i, ticker in tickers.items() if ticker == key]
         bare = key.upper()
         return exact or [i for i, t in tickers.items() if t.split(".")[0].upper() == bare]
+
+    @model_validator(mode="after")
+    def _one_entry_per_bond(self) -> AppConfig:
+        counts = Counter(b.isin for b in self.bonds)
+        if repeated := sorted(isin for isin, n in counts.items() if n > 1):
+            raise ValueError(
+                f"ISIN configured more than once under bonds: {repeated}. Keep one entry for"
+                " each: two purchases of a bond are one position"
+            )
+        return self
 
     @model_validator(mode="after")
     def _no_bond_instrument_clash(self) -> AppConfig:

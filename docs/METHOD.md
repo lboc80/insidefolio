@@ -300,14 +300,17 @@ company multiple; it counts in the equity the stock is measured against.
 - **Monte Carlo** runs three simulations with independent seeds (geometric
   Brownian motion, a block bootstrap of monthly market returns rescaled to
   the portfolio's expected return and volatility (with at least 120 months of
-  market history), and a multivariate simulation), 10-year horizon, annual rebalancing by default. Seeds are fixed
+  market history; without one it draws from the portfolio's own monthly returns,
+  and only when `steps_per_year` is 12), and a multivariate simulation), 10-year horizon, annual rebalancing by default. Seeds are fixed
   (`MC_SEED = 42`), so a run is reproducible. Each asset's expected return is
   multiplied by 0.70 and then limited to -2 % to 12 % (defaults). The summary includes the
   average of the worst 5 % of outcomes (CVaR 5 %). With a monthly
   `contribution`, the median CAGR is the money-weighted rate, the one annual
   rate that grows the starting value and every contribution to the median, so
   contributions are not counted as return; without contributions it is the
-  plain `(median / start) ^ (1 / years) - 1`.
+  plain `(median / start) ^ (1 / years) - 1`. Positions that share fewer than two
+  monthly returns have no correlation to estimate, so nothing is simulated; below
+  `min_months` (24) the report says that the correlations are unreliable.
 - **Betas** (the market beta of the parametric scenarios, the factor
   sensitivities and the factor betas of the exposure section) are regressions
   of the fund on the market and the factors, all in euro (section 10).

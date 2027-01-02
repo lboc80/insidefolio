@@ -28,6 +28,14 @@ def test_parse_fraction() -> None:
     assert parse_fraction(-5) == pytest.approx(-0.05)
     assert parse_fraction(-0.05) == pytest.approx(-0.05)
     assert parse_fraction("-5%") == pytest.approx(-0.05)
+    # quotes change nothing, only a % does
+    assert parse_fraction("0.04") == pytest.approx(0.04)
+    assert parse_fraction("4") == pytest.approx(0.04)
+    assert parse_fraction("1") == 1.0
+    assert parse_fraction("1%") == pytest.approx(0.01)
+    assert parse_fraction("0.5 %") == pytest.approx(0.005)
+    with pytest.raises(ValueError):
+        parse_fraction("4%%")
 
 
 @pytest.mark.parametrize(
@@ -35,6 +43,16 @@ def test_parse_fraction() -> None:
     [
         lambda: ModelConfig(mv_cost_horizon_years=0),
         lambda: MonteCarloConfig(steps_per_year=0),
+        lambda: MonteCarloConfig(horizon_years=0),
+        lambda: MonteCarloConfig(n_simulations=0),
+        lambda: MonteCarloConfig(n_simulations_multivariate=0),
+        lambda: MonteCarloConfig(block=0),
+        lambda: MonteCarloConfig(min_months=0),
+        lambda: ModelConfig(history_years=0),
+        lambda: ModelConfig(money_market_window_days=0),
+        lambda: ModelConfig(rolling_windows_months=(12, 0)),
+        lambda: ModelConfig.model_validate({"frontier": {"n_portfolios": 0}}),
+        lambda: ModelConfig.model_validate({"overlap": {"venn_per_page": 0}}),
     ],
 )
 def test_divisors_must_be_positive(build: Any) -> None:
@@ -257,3 +275,18 @@ def test_coupon_frequencies_that_do_not_divide_the_year_are_refused(freq: int) -
             coupon_pct=1.65,
             coupon_freq=freq,
         )
+
+
+def test_a_bond_is_configured_once() -> None:
+    bond = {"isin": "IT0005547408", "name": "A", "kind": "zero_coupon", "nominal": 1000}
+    first, second = ({**bond, "maturity": f"{year}-01-01"} for year in (2030, 2031))
+    for bonds in ([first, second], [first, first]):
+        with pytest.raises(ValidationError, match=r"more than once under bonds.*IT0005547408"):
+            AppConfig.model_validate({"bonds": bonds})
+
+
+def test_half_yearly_rebalancing_needs_an_even_number_of_steps() -> None:
+    with pytest.raises(ValidationError, match="even steps_per_year"):
+        MonteCarloConfig(rebalancing="semiannual", steps_per_year=1)
+    assert MonteCarloConfig(rebalancing="semiannual", steps_per_year=4).steps_per_year == 4
+    assert MonteCarloConfig(rebalancing="annual", steps_per_year=1).steps_per_year == 1

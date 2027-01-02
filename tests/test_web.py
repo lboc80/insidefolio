@@ -562,3 +562,61 @@ def test_a_folder_that_cannot_be_read_or_deleted_does_not_stop_the_server(
     monkeypatch.setattr(web.os, "rmdir", refuse)
     web._remove_old_jobs(jobs)
     assert (jobs / JOB_ID).is_dir()
+
+
+# ------------------------------------------------------ what a request may cost
+def test_the_simulation_caps_cannot_all_be_reached_together(web: ModuleType) -> None:
+    from insidefolio.config import AppConfig
+
+    def config(**monte_carlo: int) -> AppConfig:
+        return AppConfig.model_validate({"model": {"monte_carlo": monte_carlo}})
+
+    web._within_limits(AppConfig())
+    web._within_limits(config(n_simulations=10_000, horizon_years=50))
+    with pytest.raises(ValueError, match=r"n_simulations x horizon_years x .* = 52,000,000"):
+        web._within_limits(config(n_simulations=20_000, horizon_years=50, steps_per_year=52))
+    with pytest.raises(ValueError, match="n_simulations_multivariate x"):
+        web._within_limits(
+            config(
+                n_simulations=100,
+                n_simulations_multivariate=10_000,
+                horizon_years=50,
+                steps_per_year=52,
+            )
+        )
+
+
+@pytest.mark.parametrize("declared", [True, False], ids=["declared", "streamed"])
+@pytest.mark.parametrize("url", ["/analyze", "/analyze/manual"])
+def test_a_request_too_large_is_refused_while_it_comes_in(
+    client: TestClient, web: ModuleType, url: str, declared: bool
+) -> None:
+    head = b'--b\r\nContent-Disposition: form-data; name="portfolio_file"; filename="p"\r\n\r\n'
+    chunk = b"x" * 65536
+
+    def body() -> Iterator[bytes]:
+        yield head
+        for _ in range(160):  # 10 MiB
+            yield chunk
+        yield b"\r\n--b--\r\n"
+
+    content = b"".join(body()) if declared else body()
+    response = client.post(
+        url, content=content, headers={"content-type": "multipart/form-data; boundary=b"}
+    )
+    assert response.status_code == 413
+    assert response.json() == {"detail": "The request is larger than 2048 KiB"}
+    assert web._jobs == {}
+
+
+def test_a_report_that_expires_while_it_is_asked_for_is_not_found(
+    client: TestClient, web: ModuleType
+) -> None:
+    job, job_dir = web._new_job("en")
+    job.status, job.pdf_path = "done", job_dir / "report.pdf"
+    job.pdf_path.write_bytes(b"%PDF")
+    response = web.report_pdf(job.id)
+    web._expire(job.id)
+    assert response.body == b"%PDF"  # already read: the deletion no longer matters
+    web._jobs[job.id] = job  # found just before the timer deleted the file
+    assert client.get(f"/jobs/{job.id}/report.pdf").status_code == 404

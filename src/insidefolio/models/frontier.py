@@ -15,6 +15,7 @@ from insidefolio.config.models import FrontierScenario
 from insidefolio.diagnostics import Diagnostics
 from insidefolio.models.covariance import ledoit_wolf
 from insidefolio.models.expected_returns import shrunk_expected_returns
+from insidefolio.portfolio.aggregate import feasible
 
 __all__ = [
     "FrontierPoints",
@@ -93,13 +94,15 @@ def random_cloud(
     Returns a ``(3, n_portfolios)`` array of ``(vol, ret, sharpe)`` rows.
     Note (ported unchanged): the cloud ignores the
     per-asset bounds that the true frontier respects; it is only drawn.
+    The Sharpe ratio of a portfolio with no volatility is NaN.
     """
     n_assets = len(assets)
     rng = np.random.default_rng(seed)
     weights = rng.dirichlet(np.ones(n_assets), size=n_portfolios)
     ret = weights @ mu.to_numpy()
     vol = np.sqrt(np.einsum("ij,jk,ik->i", weights, cov.to_numpy(), weights))
-    return np.vstack([vol, ret, (ret - risk_free_rate) / vol])
+    sharpe = np.divide(ret - risk_free_rate, vol, out=np.full(len(vol), np.nan), where=vol > 0)
+    return np.vstack([vol, ret, sharpe])
 
 
 def portfolio_metrics(
@@ -108,17 +111,21 @@ def portfolio_metrics(
     cov: pd.DataFrame,
     risk_free_rate: float,
 ) -> tuple[float, float, float]:
-    """``(ret, vol, sharpe)`` of one weight vector."""
+    """``(ret, vol, sharpe)`` of one weight vector; the Sharpe ratio is NaN
+    without volatility."""
     w = np.asarray(weights, dtype=float)
     ret = float(mu.to_numpy() @ w)
     vol = float(np.sqrt(w @ cov.to_numpy() @ w))
-    return ret, vol, (ret - risk_free_rate) / vol
+    return ret, vol, (ret - risk_free_rate) / vol if vol > 0 else float("nan")
 
 
 def max_feasible_return(mu: Collection[float], bounds_list: list[tuple[float, float]]) -> float:
     """Maximum return under box bounds and weights summing to one: exact
     greedy allocation, everyone at their minimum, the remainder to the
-    highest-``mu`` assets first."""
+    highest-``mu`` assets first. ``ValueError`` when no allocation meets the
+    bounds."""
+    if not feasible(bounds_list):
+        raise ValueError("the bounds cannot be met: need sum of minimums <= 1 <= sum of maximums")
     mu_arr = np.asarray(mu, dtype=float)
     lo = np.array([b[0] for b in bounds_list], dtype=float)
     hi = np.array([b[1] for b in bounds_list], dtype=float)

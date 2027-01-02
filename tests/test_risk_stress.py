@@ -18,6 +18,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -353,3 +354,56 @@ def test_price_change_for_shock_is_linear_in_duration_and_shock() -> None:
     assert price_change_for_shock(0.0, 100.0) == pytest.approx(0.0)
     assert price_change_for_shock(5.0, 0.0) == pytest.approx(0.0)
     assert price_change_for_shock(5.0, -100.0) == pytest.approx(0.05)
+
+
+# ------------------------------------------------------- series that say nothing
+def _weekly(weeks: int, seed: int | None) -> pd.Series:
+    """A weekly price series ending on the same day; flat without a ``seed``."""
+    index = pd.date_range(end="2025-06-27", periods=weeks, freq="W-FRI")
+    steps = np.zeros(weeks) if seed is None else np.random.default_rng(seed).normal(0, 0.02, weeks)
+    return pd.Series(100 * np.exp(np.cumsum(steps)), index=index)
+
+
+@pytest.mark.parametrize("weeks", [52, 53, 200])
+def test_a_flat_market_gives_the_fallback_beta(weeks: int) -> None:
+    diagnostics = Diagnostics()
+    betas = estimate_betas(
+        ["X"], _weekly(weeks, None), {"X": _weekly(200, 1)}, {}, {"X": 0.8}, (), diagnostics
+    )
+    assert betas == {"X": 0.8}
+    assert diagnostics.codes() == ["stress_market_proxy_unavailable"]
+
+
+def test_a_market_flat_in_the_common_weeks_gives_the_fallback_beta() -> None:
+    market = pd.concat([_weekly(200, 1).iloc[:100], _weekly(100, None)])
+    diagnostics = Diagnostics()
+    betas = estimate_betas(["X"], market, {"X": _weekly(90, 2)}, {}, {"X": 0.8}, (), diagnostics)
+    assert betas == {"X": 0.8} and diagnostics.codes() == ["stress_beta_fallback"]
+
+
+@pytest.mark.parametrize(
+    ("market", "factor"),
+    [
+        (_weekly(200, 1), _weekly(2, 2)),
+        (_weekly(200, 1), _weekly(1, 2)),
+        (_weekly(200, 1), _weekly(52, 2)),
+        (_weekly(200, None), _weekly(200, 2)),
+        (_weekly(200, 1), _weekly(200, None)),
+    ],
+    ids=["one return", "no return", "51 returns", "flat market", "flat factor"],
+)
+def test_a_factor_that_cannot_be_estimated_leaves_the_market_shock(
+    market: pd.Series, factor: pd.Series
+) -> None:
+    diagnostics = Diagnostics()
+    found = estimate_factor_sensitivities(
+        ["X"], market, factor, {"X": _weekly(200, 3)}, {}, diagnostics=diagnostics
+    )
+    assert found == FactorSensitivities({"X": 0.0}, None)
+    assert diagnostics.codes() == ["stress_factor_unavailable"]
+    shock = FactorShock(ticker="F", shock=-0.3)
+    scenario = ParametricScenario(name="s", market_shock=-0.1, factor=shock)
+    (result,) = run_parametric(
+        [scenario], {"X": 1.0}, {"X": 100.0}, {}, {}, {}, 100.0, {"s": found}
+    )
+    assert result.loss_pct == pytest.approx(-0.1)

@@ -3,6 +3,7 @@ pass unsaid: months for the simulations, weeks for the betas, keys of a shock.""
 
 from __future__ import annotations
 
+import math
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from insidefolio.config.models import AppConfig
 from insidefolio.pipeline import PortfolioAnalysis
 from insidefolio.report.build import build_document
 from insidefolio.report.i18n import Translator
+from insidefolio.report.metrics import from_analysis
 from insidefolio.testing.fakes import FakeYahoo
 from tests import quick
 
@@ -134,3 +136,50 @@ def test_the_json_has_the_figures_of_the_whole_portfolio_too(tmp_path: Path) -> 
         assert whole["expected_return"] == blend.expected_return
         assert whole["sharpe"] == blend.sharpe
         assert whole["expected_vol"] < 0.7 * body[key]["expected_vol"]  # half is bonds
+
+
+# ------------------------------------------------ simulations and their months
+def test_positions_with_no_common_month_are_not_simulated(tmp_path: Path) -> None:
+    prices = quick.series() | {
+        quick.FUND_TICKER: quick.walk(1, "2014-01-02", date(2021, 2, 26)),
+        quick.STOCK_TICKER: quick.walk(2, "2021-01-04"),
+    }
+    cfg = quick.config(tmp_path)
+    path = quick.write(tmp_path, FUND_LINE, STOCK_LINE)
+    result = quick.analyse(path, cfg, quick.yahoo(prices))
+    assert result.monte_carlo is None and result.diagnostics.has("mc_no_common_months")
+    text = _texts(result, cfg, "it", "monte-carlo")
+    assert "mesi completi di prezzi in comune" in text and quick.STOCK_TICKER in text
+
+
+@pytest.mark.parametrize("steps", [12, 52])
+def test_without_a_market_index_the_bootstrap_needs_monthly_steps(
+    steps: int, tmp_path: Path
+) -> None:
+    simulations = {"n_simulations": 50, "n_simulations_multivariate": 50, "steps_per_year": steps}
+    cfg = quick.config(tmp_path, model={"monte_carlo": simulations})
+    path = quick.write(tmp_path, FUND_LINE, STOCK_LINE)
+    result = quick.analyse(path, cfg, quick.yahoo(quick.series()))
+    assert result.monte_carlo is not None
+    assert ("bootstrap" in result.monte_carlo.summaries) is (steps == 12)
+    assert result.diagnostics.has("mc_bootstrap_not_monthly") is (steps == 52)
+    assert ("con 52 passi" in _texts(result, cfg, "it", "monte-carlo")) is (steps == 52)
+
+
+# --------------------------------------------------- a factor without history
+def test_a_new_factor_index_does_not_spoil_the_stress_figures(tmp_path: Path) -> None:
+    shock = {"ticker": "FAC.DE", "shock": -0.2}
+    scenarios = [
+        {"name": "market", "market_shock": -0.1},
+        {"name": "sector", "market_shock": -0.1, "factor": shock},
+    ]
+    stress = {"market_proxy": "MKT.DE", "historical": [], "parametric": scenarios}
+    cfg = quick.config(tmp_path, model={"stress": stress})
+    prices = quick.series() | {"FAC.DE": quick.walk(9, "2025-06-23")}
+    path = quick.write(tmp_path, FUND_LINE, STOCK_LINE)
+    result = quick.analyse(path, cfg, quick.yahoo(prices))
+    market, sector = result.stress.parametric
+    assert sector.loss_pct == pytest.approx(market.loss_pct)
+    mean = from_analysis(result, cfg).mean_pct
+    assert mean is not None and math.isfinite(mean)
+    assert "FAC.DE: meno di 52 settimane" in _texts(result, cfg, "it", "stress")
