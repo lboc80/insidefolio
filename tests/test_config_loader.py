@@ -200,3 +200,60 @@ def test_structural_errors_are_readable(tmp_path: Path) -> None:
     with pytest.raises(ConfigError, match="cannot read"):
         load_config(tmp_path / "missing.yaml")
     assert load_config(write(tmp_path, "")).config.instruments == {}
+
+
+def _nested_aliases(levels: int) -> str:
+    """A few hundred bytes that stand for 2 ** levels values."""
+    lines = ["a0: &a0 [x, x]"]
+    lines += [f"a{k}: &a{k} [*a{k - 1}, *a{k - 1}]" for k in range(1, levels)]
+    return "\n".join([*lines, f"report: {{sections: *a{levels - 1}}}"])
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        (
+            "model:\n  risk_free_rate: 0.02\n  risk_free_rate: 0.03\n",
+            "'risk_free_rate' appears twice",
+        ),
+        ("a: " + "[" * 5000 + "]" * 5000, "nested too deeply"),
+        (_nested_aliases(60), "the aliases stand for more than"),
+        ("report: &r\n  sections: [*r]\n", "an alias inside its own anchor"),
+    ],
+)
+def test_yaml_that_hides_something_is_refused(text: str, message: str, tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError, match=message):
+        load_config(path)
+
+
+def test_ordinary_aliases_and_merge_keys_still_work(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text(
+        textwrap.dedent(
+            """
+            instruments:
+              IE00B4L5Y983: &world {ticker: EUNL.DE, bounds: [0, 1]}
+              IE00B5BMR087: &us
+                <<: *world
+                ticker: SXR8.DE
+              IE00BKM4GZ66: {<<: *us, ticker: IS3N.DE}
+            """
+        ),
+        encoding="utf-8",
+    )
+    instruments = load_config(path).config.instruments
+    assert [i.ticker for i in instruments.values()] == ["EUNL.DE", "SXR8.DE", "IS3N.DE"]
+    assert all(i.bounds == (0, 1) for i in instruments.values())
+
+
+def test_the_traceback_of_an_invalid_configuration_leaves_the_input_out() -> None:
+    """Pydantic writes the whole input before cutting it: with nested aliases
+    that froze the web server while it logged the error."""
+    nested: list[object] = ["x"]
+    for _ in range(12):
+        nested = [nested, nested]
+    with pytest.raises(ConfigError) as caught:
+        load_config_dict({"report": {"sections": nested}})
+    assert "input_value" not in str(caught.value.__cause__)

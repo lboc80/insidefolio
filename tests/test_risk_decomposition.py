@@ -203,3 +203,30 @@ def test_cvar_parametric_matches_formula() -> None:
     phi = norm.pdf(z)
     assert var == pytest.approx(mu + sigma * z)
     assert cvar == pytest.approx(mu - sigma * phi / alpha)
+
+
+def test_without_volatility_there_is_no_risk_to_share() -> None:
+    cov = pd.DataFrame(0.0, index=["A", "B"], columns=["A", "B"])
+    table, vol, weights, vols = decompose(cov, {"A": 50.0, "B": 50.0})
+    assert vol == 0.0 and list(table["Weight"]) == [0.5, 0.5]
+    assert table[["MCTR", "CCTR", "Risk_share", "Ratio"]].isna().all(axis=None)
+    metrics = diversification_metrics(table, weights, vols, vol)
+    assert np.isnan(metrics["div_ratio"]) and np.isnan(metrics["enb"])
+    assert metrics["n_asset"] == 2
+
+
+def test_a_position_without_weight_has_no_ratio() -> None:
+    cov = pd.DataFrame([[0.04, 0.0], [0.0, 0.01]], index=["A", "B"], columns=["A", "B"])
+    table, vol, weights, vols = decompose(cov, {"A": 100.0, "B": 0.0})
+    rows = table.set_index("Ticker")
+    assert rows.loc["A", "Ratio"] == pytest.approx(1.0) and np.isnan(rows.loc["B", "Ratio"])
+    assert rows.loc["B", "Risk_share"] == 0.0
+    assert diversification_metrics(table, weights, vols, vol)["enb"] == pytest.approx(1.0)
+
+
+def test_a_drawdown_panel_with_gaps_is_refused() -> None:
+    panel = pd.DataFrame({"A": [100.0, 100.0, 100.0], "B": [np.nan, 100.0, 50.0]})
+    with pytest.raises(ValueError, match="prices are missing for B"):
+        analyse_panel(panel, {"A": 1.0, "B": 1.0})
+    _, portfolio, _ = analyse_panel(panel.dropna(), {"A": 1.0, "B": 1.0})
+    assert portfolio.max_dd == pytest.approx(-0.25)

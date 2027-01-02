@@ -261,3 +261,18 @@ def test_writing_round_trips(examples_dir: Path) -> None:
 def test_sniff() -> None:
     assert StandardImporter().sniff(f"2026-12-21T10:30:00Z\n{HEADER}\n{ROW}")
     assert not StandardImporter().sniff("Strumento;Isin\nx;y")
+
+
+@pytest.mark.parametrize(
+    ("text", "filename", "message"),
+    [
+        ("label: a\nlabel: b\n", "p.yaml", "'label' appears twice"),
+        ("a: " + "[" * 5000 + "]" * 5000, "p.yaml", "nested too deeply"),
+        ('{"a": ' + "[" * 200_000 + "]" * 200_000 + "}", "p.json", "nested too deeply"),
+    ],
+)
+def test_files_with_repeated_keys_or_too_deep_are_refused(
+    text: str, filename: str, message: str
+) -> None:
+    with pytest.raises(ExportParseError, match=message):
+        parse(text, filename)

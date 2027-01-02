@@ -10,7 +10,7 @@ When the server starts, the job folders a previous run left in
 ``PA_JOBS_DIR`` are deleted (and nothing else in it).
 
 The server may be shared, so what a visitor can ask of it is bounded: the size
-of the uploads, the analyses waiting (``PA_MAX_JOBS``, 4 by default), the
+of the requests, the analyses waiting (``PA_MAX_JOBS``, 4 by default), the
 simulation sizes of an uploaded configuration, and its file paths, which are
 always the server's own.
 
@@ -33,9 +33,10 @@ from pathlib import Path
 os.environ.setdefault("MPLBACKEND", "Agg")  # charts are drawn outside the main thread
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from insidefolio.config import AppConfig
 from insidefolio.config.draft import left_out
@@ -111,6 +112,8 @@ _one_at_a_time = threading.Lock()
 MAX_JOBS = int(os.environ.get("PA_MAX_JOBS", "4"))
 MAX_PORTFOLIO_BYTES = 1024 * 1024
 MAX_CONFIG_BYTES = 256 * 1024
+# A whole request: both files and the form around them.
+MAX_BODY_BYTES = 2 * 1024 * 1024
 _CHUNK = 64 * 1024
 
 # The largest simulations an uploaded configuration may ask for: (section, field) -> cap.
@@ -121,6 +124,10 @@ CONFIG_CAPS: dict[tuple[str, str], int] = {
     ("monte_carlo", "steps_per_year"): 52,
     ("frontier", "n_portfolios"): 200_000,
 }
+# The most steps one method may simulate, simulations x years x steps a year: each
+# cap above may be reached, not all of them together. About 55 bytes a step at the
+# peak, so some 330 MB.
+MAX_SIMULATED_STEPS = 6_000_000
 
 
 @dataclass
@@ -193,12 +200,20 @@ def _run_job(job: Job, portfolio_path: Path, config_path: Path | None) -> None:
 
 def _within_limits(config: AppConfig) -> AppConfig:
     """``config`` with the server's own file paths; ``ValueError`` when it asks
-    for more than :data:`CONFIG_CAPS` allows."""
+    for more than :data:`CONFIG_CAPS` or :data:`MAX_SIMULATED_STEPS` allows."""
     too_large = [
         f"model.{section}.{name} = {value:,} (at most {cap:,})"
         for (section, name), cap in CONFIG_CAPS.items()
         if (value := getattr(getattr(config.model, section), name)) > cap
     ]
+    mc = config.model.monte_carlo
+    for name in ("n_simulations", "n_simulations_multivariate"):
+        steps = getattr(mc, name) * mc.horizon_years * mc.steps_per_year
+        if steps > MAX_SIMULATED_STEPS:
+            too_large.append(
+                f"model.monte_carlo: {name} x horizon_years x steps_per_year = {steps:,}"
+                f" (at most {MAX_SIMULATED_STEPS:,})"
+            )
     if too_large:
         raise ValueError("The configuration asks for too much: " + "; ".join(too_large))
     server = AppConfig()
@@ -258,7 +273,38 @@ async def _save_config(config_file: UploadFile | None, job_dir: Path) -> Path | 
     return config_path
 
 
+class _BodyLimit:
+    """HTTP 413 for a request longer than :data:`MAX_BODY_BYTES`: at once when it
+    declares its length, else as soon as that much has come in. The form parser
+    would otherwise store all of it before an endpoint can look at the files."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        detail = f"The request is larger than {MAX_BODY_BYTES // 1024} KiB"
+        declared = dict(scope["headers"]).get(b"content-length", b"")
+        if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+            await JSONResponse({"detail": detail}, status_code=413)(scope, receive, send)
+            return
+        received = 0
+
+        async def counted() -> Message:
+            nonlocal received
+            message = await receive()
+            received += len(message.get("body", b""))
+            if received > MAX_BODY_BYTES:
+                raise HTTPException(status_code=413, detail=detail)
+            return message
+
+        await self.app(scope, counted, send)
+
+
 app = FastAPI(title="Insidefolio", docs_url=None, redoc_url=None)
+app.add_middleware(_BodyLimit)
 app.mount("/static", StaticFiles(directory=_HERE / "static"), name="static")
 templates = Jinja2Templates(directory=_HERE / "templates")
 
@@ -400,13 +446,18 @@ def results(request: Request, job_id: str) -> Response:
 
 
 @app.get("/jobs/{job_id}/report.pdf")
-def report_pdf(job_id: str, download: bool = False) -> FileResponse:
+def report_pdf(job_id: str, download: bool = False) -> Response:
     job = _get_job(job_id)
     if job.status != "done" or job.pdf_path is None:
         raise HTTPException(status_code=404, detail="Report not ready")
-    return FileResponse(
-        job.pdf_path,
+    try:
+        # read here, not while the response is sent: the job may expire in between
+        content = job.pdf_path.read_bytes()
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="Job not found") from None
+    kind = "attachment" if download else "inline"
+    return Response(
+        content,
         media_type="application/pdf",
-        filename="portfolio-analysis.pdf",
-        content_disposition_type="attachment" if download else "inline",
+        headers={"Content-Disposition": f'{kind}; filename="portfolio-analysis.pdf"'},
     )

@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import pytest
 
 from insidefolio.config.models import FrontierScenario
@@ -232,3 +233,19 @@ def test_markowitz_helpers(reference: dict[str, Any]) -> None:
         efficient_return_point(mu, cov, bl, r_max + 0.01, RISK_FREE_RATE)
     with pytest.raises(ValueError, match="below the minimum-variance"):
         efficient_return_point(mu, cov, bl, mv.ret - 0.01, RISK_FREE_RATE)
+
+
+def test_without_volatility_the_sharpe_ratio_is_undefined() -> None:
+    mu = pd.Series([0.05, 0.05], index=["A", "B"])
+    cov = pd.DataFrame(0.0, index=["A", "B"], columns=["A", "B"])
+    ret, vol, sharpe = portfolio_metrics([0.5, 0.5], mu, cov, 0.02)
+    assert (ret, vol) == (0.05, 0.0) and np.isnan(sharpe)
+    assert np.isnan(random_cloud(["A", "B"], mu, cov, 5, 0, 0.02)[2]).all()
+
+
+@pytest.mark.parametrize("bounds", [[(0.6, 1.0)] * 2, [(0.0, 0.3)] * 2])
+def test_bounds_no_allocation_meets_have_no_maximum_return(
+    bounds: list[tuple[float, float]],
+) -> None:
+    with pytest.raises(ValueError, match="bounds cannot be met"):
+        max_feasible_return([0.1, 0.2], bounds)

@@ -338,16 +338,17 @@ def efficient_frontier(
                 xytext=(8, 6),
                 fontsize=9,
             )
-            xs = np.linspace(0, float(cloud[0].max()), 50)
-            slope = (best.ret - risk_free) / best.vol
-            ax.plot(
-                xs,
-                risk_free + slope * xs,
-                "--",
-                color="purple",
-                lw=1.5,
-                label=t("charts.frontier.cml"),
-            )
+            if best.vol > 0:  # else the line has no slope
+                xs = np.linspace(0, float(cloud[0].max()), 50)
+                slope = (best.ret - risk_free) / best.vol
+                ax.plot(
+                    xs,
+                    risk_free + slope * xs,
+                    "--",
+                    color="purple",
+                    lw=1.5,
+                    label=t("charts.frontier.cml"),
+                )
         ax.scatter(
             0,
             risk_free,

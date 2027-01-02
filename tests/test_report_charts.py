@@ -12,7 +12,9 @@ import pandas as pd
 import pytest
 from matplotlib.figure import Figure
 
+from insidefolio.diagnostics import Diagnostics
 from insidefolio.lookthrough.overlap import pairwise_overlap, venn_geometry
+from insidefolio.models.frontier import FrontierPoints, OptimalPoint
 from insidefolio.report import charts
 from insidefolio.report.i18n import Translator
 from insidefolio.report.model import Chart
@@ -150,3 +152,20 @@ def test_report_pdf_embeds_the_charts(analysis: Any, tmp_path: Path) -> None:  #
     doc = Document("T", date(2026, 1, 1), "en", "d", (Section("s", "S", (chart,)),))
     PdfRenderer(tmp_path / "r.pdf", t).render(doc)
     assert len(PdfReader(tmp_path / "r.pdf").pages[2].images) == 1
+
+
+def test_an_optimal_point_without_volatility_has_no_capital_market_line() -> None:
+    mu = pd.Series([0.05, 0.05], index=["A", "B"])
+    t = Translator("en")
+
+    def labels(vol: float) -> list[str]:
+        best = OptimalPoint(ret=0.05, vol=vol, sharpe=float("nan"), weights={"A": 1.0})
+        points = FrontierPoints(None, best, np.array([]), np.array([]), 0.05, Diagnostics())
+        cov = pd.DataFrame(np.eye(2) * vol**2, index=mu.index, columns=mu.index)
+        chart = charts.efficient_frontier(
+            mu, cov, (0.05, vol), points, 0.02, t, n_portfolios=5, seed=0
+        )
+        return [str(line.get_label()) for line in drawn(chart).axes[0].lines]
+
+    assert t("charts.frontier.cml") in labels(0.1)
+    assert t("charts.frontier.cml") not in labels(0.0)

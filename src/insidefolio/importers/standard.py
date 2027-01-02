@@ -37,6 +37,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from insidefolio import strict_yaml
 from insidefolio.importers.base import ExportParseError
 from insidefolio.portfolio.schema import Portfolio, Position
 
@@ -284,9 +285,13 @@ def parse_document(text: str, fmt: Format) -> InputDocument:
 
 def _structured_data(text: str, fmt: Format) -> dict[str, Any]:
     try:
-        data = json.loads(text) if fmt == "json" else yaml.safe_load(text)
+        data = json.loads(text) if fmt == "json" else strict_yaml.load(text)
     except (json.JSONDecodeError, yaml.YAMLError) as e:
         raise ExportParseError(f"not valid {fmt.upper()}: {e}") from None
+    except RecursionError:
+        raise ExportParseError(
+            f"not valid {fmt.upper()}: the values are nested too deeply"
+        ) from None
     if not isinstance(data, dict):
         raise ExportParseError(
             f"the {fmt.upper()} file must hold an object with extracted_at and positions"

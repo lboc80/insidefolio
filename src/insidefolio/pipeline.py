@@ -136,6 +136,7 @@ from insidefolio.risk.factors import factor_betas
 from insidefolio.risk.montecarlo import (
     MonteCarloParameters,
     MonteCarloSummary,
+    NoCommonHistoryError,
     NotEnoughHistoryError,
     estimate_parameters,
     market_history,
@@ -2125,7 +2126,7 @@ def _run_montecarlo(
     diagnostics: Diagnostics,
 ) -> MonteCarloSection | None:
     """The simulations; ``None``, with a warning, when the prices cover fewer
-    than two complete months."""
+    than two complete months, or the positions share fewer than two."""
     mc = config.model.monte_carlo
 
     def fetch_monthly(ticker: str, period: Period, interval: Interval) -> pd.Series | None:
@@ -2160,6 +2161,14 @@ def _run_montecarlo(
             mu_discount=mc.mu_discount,
             as_of=as_of,
         )
+    except NoCommonHistoryError as exc:
+        diagnostics.warn(
+            "mc_no_common_months",
+            f"Monte Carlo simulations not run: {exc}, too few to estimate how they move together.",
+            tickers=exc.tickers,
+            months=exc.months,
+        )
+        return None
     except NotEnoughHistoryError:
         diagnostics.warn(
             "monte_carlo_skipped",
@@ -2193,34 +2202,43 @@ def _run_montecarlo(
     candidates = [fetcher.get_eur(name, "max", "1mo") for name in mc.market_history_proxies]
     market_rets = market_history(candidates, as_of=as_of)
     trajectories = {"gbm": traj_gbm}
-    try:
-        trajectories["bootstrap"] = simulate_bootstrap(
-            equity_value,
-            fixed_income_value,
-            params.portfolio_returns,
-            fi_return,
-            fi_vol,
-            mc.contribution,
-            params.mu_portfolio,
-            params.sigma_portfolio,
-            market_rets,
-            n_simulations=mc.n_simulations,
-            block=mc.block,
-            seed=mc.seed + 1,
-            **common,
-        )
-        if market_rets is None:
-            diagnostics.warn(
-                "mc_bootstrap_portfolio_history",
-                "No long market proxy: the bootstrap uses the portfolio's own common history.",
-            )
-    except NotEnoughHistoryError:
+    if market_rets is None and mc.steps_per_year != 12:
+        # the portfolio's own returns are monthly: one per step would be too many or too few
         diagnostics.warn(
-            "mc_bootstrap_skipped",
-            f"Block bootstrap not run: it draws blocks of {mc.block} months, and neither the"
-            " portfolio nor a market index has enough of them.",
-            block=mc.block,
+            "mc_bootstrap_not_monthly",
+            "Block bootstrap not run: no market index has a long enough history, and the"
+            f" portfolio's own returns are monthly, not for {mc.steps_per_year} steps a year.",
+            steps=mc.steps_per_year,
         )
+    else:
+        try:
+            trajectories["bootstrap"] = simulate_bootstrap(
+                equity_value,
+                fixed_income_value,
+                params.portfolio_returns,
+                fi_return,
+                fi_vol,
+                mc.contribution,
+                params.mu_portfolio,
+                params.sigma_portfolio,
+                market_rets,
+                n_simulations=mc.n_simulations,
+                block=mc.block,
+                seed=mc.seed + 1,
+                **common,
+            )
+            if market_rets is None:
+                diagnostics.warn(
+                    "mc_bootstrap_portfolio_history",
+                    "No long market proxy: the bootstrap uses the portfolio's own common history.",
+                )
+        except NotEnoughHistoryError:
+            diagnostics.warn(
+                "mc_bootstrap_skipped",
+                f"Block bootstrap not run: it draws blocks of {mc.block} months, and neither the"
+                " portfolio nor a market index has enough of them.",
+                block=mc.block,
+            )
     trajectories["multivariate"] = simulate_multivariate(
         equity_value,
         fixed_income_value,

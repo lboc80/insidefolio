@@ -244,6 +244,11 @@ common:
   value_eur: Valore (EUR)
 
 diagnostics:
+  mc_bootstrap_not_monthly: "Block bootstrap non eseguito: nessun indice di mercato ha uno storico abbastanza lungo, e i rendimenti del portafoglio sono mensili, quindi non si possono usare con {steps} passi l'anno."
+  mc_no_common_months: "Non eseguite: {tickers} hanno troppo pochi mesi completi di prezzi in comune (rendimenti mensili: {months}) per stimare come si muovono insieme."
+  mc_few_common_months: "{tickers} hanno solo {months} rendimenti mensili in comune (< {min_months}): le loro correlazioni, e quindi l'ampiezza delle simulazioni, sono poco affidabili."
+  stress_market_proxy_unavailable: "L'indice di mercato non ha uno storico utilizzabile (assente, troppo breve o piatto): gli scenari ipotetici usano i beta di riserva."
+  stress_factor_unavailable: "{factor}: meno di {weeks} settimane di prezzi utilizzabili in comune con l'indice di mercato, quindi il suo shock non è applicato; lo scenario mantiene lo shock di mercato."
   mc_bootstrap_skipped: "Block bootstrap non eseguito: estrae blocchi di {block} mesi, e né il portafoglio né un indice di mercato ne hanno abbastanza."
   factor_beta_excluded: "Storico troppo breve per stimare il beta di {excluded} ({share} di fondi e azioni) rispetto a {factors}: conta come 0, quindi il beta del portafoglio risulta più vicino a zero."
   position_without_value: "{name} ({isin}): il file non ne dà il valore di mercato, il prezzo medio di carico è in {currency} e manca il cambio per convertirlo in euro, quindi è esclusa. Per includerla aggiungi il suo `market_value` in euro."

@@ -14,7 +14,6 @@ from typing import Any
 from xml.sax.saxutils import escape
 
 import matplotlib
-import matplotlib.pyplot as plt
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
 from reportlab.lib.pagesizes import A4
@@ -346,7 +345,6 @@ class PdfRenderer(Renderer):
         figure = block.draw()
         buffer = io.BytesIO()
         figure.savefig(buffer, format="png", dpi=CHART_DPI, bbox_inches="tight")
-        plt.close(figure)
         buffer.seek(0)
         width, height = _image_size(buffer)
         scale = min(_width() / width, (A4[1] - 2 * MARGIN - 60) / height)

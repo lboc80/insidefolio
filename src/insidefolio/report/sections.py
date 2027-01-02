@@ -485,7 +485,10 @@ def risk(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
 def stress(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Section:
     p = "sections.stress."
     s = a.stress
+    estimates = ("stress_market_proxy_unavailable", "stress_factor_unavailable")
     blocks: list[Block] = []
+    if s.parametric:  # only these use the betas
+        blocks += _callouts(t, [d for d in a.diagnostics if d.code in estimates])
     unknown = {r.name for r in s.historical if r.loss_pct is None}
     for name, (tickers, share) in s.uncovered.items():
         key = "uncovered_unknown" if name in unknown else "uncovered"
@@ -555,9 +558,12 @@ def monte_carlo(a: PortfolioAnalysis, config: AppConfig, t: Translator) -> Secti
     p = "sections.monte_carlo."
     mc, cfg = a.monte_carlo, config.model.monte_carlo
     if mc is None:
-        none = Callout(t(p + "none"), "warning")
-        return _section("monte-carlo", t, [none], i18n="monte_carlo")
-    skipped = [d for d in a.diagnostics if d.code == "mc_bootstrap_skipped"]
+        apart = [d for d in a.diagnostics if d.code == "mc_no_common_months"]
+        none = _callouts(t, apart) or [Callout(t(p + "none"), "warning")]
+        return _section("monte-carlo", t, none, i18n="monte_carlo")
+    skipped = [
+        d for d in a.diagnostics if d.code in ("mc_bootstrap_skipped", "mc_bootstrap_not_monthly")
+    ]
     blocks: list[Block] = _callouts(t, mc.parameters.diagnostics, skipped)
     rebalancing = t(p + f"rebalancing.{cfg.rebalancing or 'none'}")
     blocks.append(

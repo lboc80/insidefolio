@@ -18,6 +18,7 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
+from insidefolio import strict_yaml
 from insidefolio.config.models import AppConfig
 from insidefolio.diagnostics import Diagnostics
 
@@ -45,7 +46,7 @@ def load_config(path: str | Path) -> LoadedConfig:
     except OSError as e:
         raise ConfigError(f"cannot read configuration {p}: {e}") from e
     try:
-        data = yaml.safe_load(text)
+        data = strict_yaml.load(text)
     except yaml.YAMLError as e:
         raise ConfigError(f"{p}: invalid YAML: {e}") from e
     if data is None:

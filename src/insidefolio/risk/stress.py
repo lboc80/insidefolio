@@ -42,6 +42,8 @@ __all__ = [
 ]
 
 _MIN_WEEKS = 52
+_MIN_VARIANCE = 1e-12
+"""Weekly variance at or below which a market series is flat: no beta to estimate."""
 
 
 def period_change(series: pd.Series, start: date, end: date) -> float | None:
@@ -156,7 +158,8 @@ def estimate_betas(
         assert market_series is not None
         mkt = cast(pd.Series, np.log(market_series / market_series.shift(1))).dropna()
         mkt.index = pd.to_datetime(mkt.index).to_period("W")
-    else:
+        market_ok = float(mkt.var()) > _MIN_VARIANCE
+    if not market_ok:
         diag.warn(
             "stress_market_proxy_unavailable",
             "Market proxy unavailable for beta estimation; using fallback betas.",
@@ -198,6 +201,14 @@ def estimate_betas(
         cov_matrix = np.cov(
             pair.iloc[:, 0].to_numpy(dtype=float), pair.iloc[:, 1].to_numpy(dtype=float)
         )
+        if not (cov_matrix[1, 1] > _MIN_VARIANCE and np.isfinite(cov_matrix).all()):
+            beta[t] = fb
+            diag.warn(
+                "stress_beta_fallback",
+                f"{t}: the market does not move in their common weeks; using fallback beta.",
+                ticker=t,
+            )
+            continue
         beta[t] = round(float(cov_matrix[0, 1] / cov_matrix[1, 1]), 3)
 
     return beta
@@ -208,7 +219,7 @@ class FactorSensitivities:
     """Result of :func:`estimate_factor_sensitivities`: ``gamma[t]`` is the
     sensitivity of ``t`` to the factor purged of the market, ``factor_beta``
     the factor's own beta to the market (``None`` when the factor or market
-    series is unavailable, in which case every ``gamma`` is 0)."""
+    series is unavailable or too short, in which case every ``gamma`` is 0)."""
 
     gamma: dict[str, float]
     factor_beta: float | None
@@ -236,17 +247,24 @@ def estimate_factor_sensitivities(
 
     Cash-like tickers get 0. A ticker with no series or fewer than 52
     overlapping weeks gets 0 and a ``stress_factor_fallback`` diagnostic. If
-    the market or factor series is missing, every sensitivity is 0,
+    the market or factor series is missing, they share fewer than 52 weeks or
+    one of them never moves in those weeks, every sensitivity is 0,
     ``factor_beta`` is ``None`` and ``stress_factor_unavailable`` is recorded.
     """
     diag = Diagnostics() if diagnostics is None else diagnostics
-    if market_series is None or factor_series is None:
+
+    def unavailable() -> FactorSensitivities:
         diag.warn(
             "stress_factor_unavailable",
-            f"{factor_name}/market series unavailable: sector shock not applied.",
+            f"{factor_name}: fewer than {_MIN_WEEKS} weeks of usable prices in common with the"
+            " market: sector shock not applied.",
             factor=factor_name,
+            weeks=_MIN_WEEKS,
         )
         return FactorSensitivities(dict.fromkeys(tickers, 0.0), None)
+
+    if market_series is None or factor_series is None:
+        return unavailable()
 
     base = pd.concat(
         [_weekly_log_returns(factor_series), _weekly_log_returns(market_series)],
@@ -255,7 +273,11 @@ def estimate_factor_sensitivities(
     ).dropna()
     f_arr = base["f"].to_numpy(dtype=float)
     m_arr = base["m"].to_numpy(dtype=float)
+    if len(base) < _MIN_WEEKS:
+        return unavailable()
     cov_matrix = np.cov(f_arr, m_arr)
+    if not (np.diag(cov_matrix).min() > _MIN_VARIANCE and np.isfinite(cov_matrix).all()):
+        return unavailable()
     bf = float(cov_matrix[0, 1] / cov_matrix[1, 1])
     base["e"] = f_arr - bf * m_arr
 

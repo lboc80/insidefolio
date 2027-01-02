@@ -176,6 +176,11 @@ common:
   value_eur: Value (EUR)
 
 diagnostics:
+  mc_bootstrap_not_monthly: "Block bootstrap not run: no market index has a long enough history, and the portfolio's own returns are monthly, so they cannot be used with {steps} steps a year."
+  mc_no_common_months: "Not run: {tickers} have too few complete months of prices in common (monthly returns: {months}) to estimate how they move together."
+  mc_few_common_months: "{tickers} have only {months} monthly returns in common (< {min_months}): their correlations, and so the spread of the simulations, are unreliable."
+  stress_market_proxy_unavailable: "The market index has no usable history (missing, too short or flat): the hypothetical scenarios use the fallback betas."
+  stress_factor_unavailable: "{factor}: fewer than {weeks} weeks of usable prices in common with the market index, so its shock is not applied; the scenario keeps the market shock."
   mc_bootstrap_skipped: "Block bootstrap not run: it draws blocks of {block} months, and neither the portfolio nor a market index has enough of them."
   factor_beta_excluded: "Too little history to estimate the beta of {excluded} ({share} of the funds and stocks) to {factors}: counted as 0, so the portfolio beta is pulled towards zero."
   position_without_value: "{name} ({isin}): the file gives no market value, its average cost is in {currency} and there is no exchange rate to convert it to euro, so it is left out. To include it, add its `market_value` in euro."

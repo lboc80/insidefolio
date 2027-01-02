@@ -42,6 +42,16 @@ class NotEnoughHistoryError(ValueError):
     """The prices cover too few complete months for the estimate asked."""
 
 
+class NoCommonHistoryError(NotEnoughHistoryError):
+    """Each position has a history, but they share fewer than two monthly returns,
+    so there is no correlation to estimate."""
+
+    def __init__(self, tickers: Sequence[str], months: int) -> None:
+        super().__init__(f"{', '.join(tickers)} share fewer than two monthly returns ({months})")
+        self.tickers = list(tickers)
+        self.months = months
+
+
 @dataclass(frozen=True)
 class MonteCarloParameters:
     """Per-asset and portfolio-level parameters estimated on the full
@@ -70,6 +80,8 @@ class MonteCarloSummary:
     prob_doubling: float
 
 
+_MONTHS_PER_YEAR = 12
+_MIN_MARKET_MONTHS = 120
 _PERCENTILES = (5, 10, 25, 50, 75, 90, 95)
 
 
@@ -108,7 +120,9 @@ def estimate_parameters(
     ``monthly_panel`` must have one column per ticker of ``weights``, in the
     same order (``list(monthly_panel.columns) == list(weights)``). With
     ``as_of`` the month still open is dropped first; fewer than two complete
-    months raise :class:`NotEnoughHistoryError`.
+    months raise :class:`NotEnoughHistoryError`. Two or more funds that are not
+    cash and share fewer than two monthly returns have no correlation to
+    estimate: :class:`NoCommonHistoryError`.
     """
     tickers = list(weights)
     if list(monthly_panel.columns) != tickers:
@@ -165,6 +179,21 @@ def estimate_parameters(
         # the typical volatility and correlation of the funds that are not cash.
         long_ = [t for t in tickers if t not in short]
         common_returns = all_returns[long_].dropna()
+    # with cash the correlation is about zero anyway: it needs no estimate
+    risky = [t for t in common_returns.columns if t not in (cash_like_yields or {})]
+    if len(risky) > 1:
+        months = len(common_returns)
+        if months < 2:
+            raise NoCommonHistoryError(risky, months)
+        if months < min_months:
+            diagnostics.warn(
+                "mc_few_common_months",
+                f"{', '.join(risky)} share only {months} monthly returns (< {min_months}):"
+                " their correlations, and so the spread of the simulations, are unreliable.",
+                tickers=risky,
+                months=months,
+                min_months=min_months,
+            )
     corr_np = common_returns.corr().fillna(0.0).to_numpy(copy=True)
     np.fill_diagonal(corr_np, 1.0)
     corr = pd.DataFrame(corr_np, index=common_returns.columns, columns=common_returns.columns)
@@ -336,14 +365,14 @@ def simulate_gbm(
 
 def market_history(
     candidates: Sequence[pd.Series | None],
-    min_months: int = 120,
+    min_months: int = _MIN_MARKET_MONTHS,
     as_of: date | None = None,
 ) -> np.ndarray | None:
     """Monthly return history of the *longest* candidate with at least
     ``min_months`` observations (each candidate is an already-fetched,
     already-EUR-converted monthly price series, or ``None``). The longest
     series is picked rather than the first one that qualifies, so a crisis is
-    not left out. With
+    not left out; one that never moves is passed over. With
     ``as_of`` the open month is dropped from every candidate first."""
     best: np.ndarray | None = None
     for s in candidates:
@@ -355,9 +384,15 @@ def market_history(
             r = s.pct_change(fill_method=None).dropna().to_numpy()
         except Exception:
             continue
-        if len(r) >= min_months and (best is None or len(r) > len(best)):
+        if len(r) >= min_months and (best is None or len(r) > len(best)) and _moves(r):
             best = r
     return best
+
+
+def _moves(returns: np.ndarray) -> bool:
+    """Whether ``returns`` are finite and vary: a flat series (a dead listing)
+    cannot be rescaled to a volatility."""
+    return bool(np.isfinite(returns).all() and returns.std() > 1e-9)
 
 
 def simulate_bootstrap(
@@ -379,20 +414,27 @@ def simulate_bootstrap(
 ) -> np.ndarray:
     """Vectorised block bootstrap: contiguous
     blocks of ``block`` months, drawn from ``market_returns`` rescaled onto
-    ``(mu_target, sigma_target)`` when it has at least 120 observations,
-    otherwise from ``portfolio_returns`` as they are."""
+    ``(mu_target, sigma_target)`` when it has at least 120 observations that
+    vary, otherwise from ``portfolio_returns`` as they are. These are monthly, so
+    they need monthly steps: ``ValueError`` with any other ``steps_per_year``."""
     rng = np.random.default_rng(seed)
     n = horizon_years * steps_per_year
     n_sim = n_simulations
     fi_step = (1 + fi_return) ** (1 / steps_per_year) - 1
 
-    if market_returns is not None and len(market_returns) >= 120:
+    if (
+        market_returns is not None
+        and len(market_returns) >= _MIN_MARKET_MONTHS
+        and _moves(np.asarray(market_returns, dtype=float))
+    ):
         base = np.asarray(market_returns, dtype=float)
         mu_b = base.mean()
         sig_b = base.std(ddof=1)
         mu_t_m = (1 + mu_target) ** (1 / steps_per_year) - 1
         sig_t_m = sigma_target / np.sqrt(steps_per_year)
         base = (base - mu_b) / sig_b * sig_t_m + mu_t_m
+    elif steps_per_year != _MONTHS_PER_YEAR:
+        raise ValueError("without a market history the bootstrap needs steps_per_year = 12")
     else:
         base = np.asarray(portfolio_returns, dtype=float)
 
